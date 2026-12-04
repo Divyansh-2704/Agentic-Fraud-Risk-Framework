@@ -4,7 +4,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import { all, closeDb, exec, get } from '../src/db.js'
 import { resetDb, seedConfig, seedCustomers, seedUsers } from '../src/seed.js'
 import * as A from '../src/services/alerts.js'
-import { rebalance } from '../src/services/allocation.js'
+import { allocateBacklog, rebalance } from '../src/services/allocation.js'
 import { getUser } from '../src/services/common.js'
 
 const U = (id: string) => getUser(id)!
@@ -86,6 +86,82 @@ describe('allocation on arrival', () => {
       ids.push(await A.ingestAlert({ alertDateTime: new Date().toISOString(), riskScore: 90, category: 'Prevention', mode: 'Real Time', preventionColour: 'Grey', scenarioId: 'SC-600', ruleId: 'DSP-P600', alertType: 'Mule account', cif: retail[i], accountNumber: acct }))
     }
     expect(new Set(await Promise.all(ids.map(owner))).size).toBe(3)
+  })
+})
+
+describe('ownership rules: an alert is unassigned only when someone drops it', () => {
+  const status = async (id: string) => (await get('SELECT status FROM alerts WHERE id = ?', id))!.status as string
+
+  it('rule 3: on a tie in backlog and priority, the analyst with the lower total risk score gets the next alert', async () => {
+    // One High alert each, but Aisha's is 99 and Layla's 95: the next High alert goes to Omar (81), then Layla.
+    await alert(retail[0], 99, 'Phishing'); await alert(retail[1], 95, 'Mule account'); await alert(retail[2], 81, 'Velocity breach')
+    const [a, b, c] = await Promise.all([retail[0], retail[1], retail[2]].map(async (cif) => (await get('SELECT assigned_to FROM alerts WHERE cif = ?', cif))!.assigned_to))
+    expect(new Set([a, b, c]).size).toBe(3)
+    const lowest = c
+    const next = await alert(retail[3], 85, 'Account takeover')
+    expect(await owner(next)).toBe(lowest)
+  })
+
+  it('"Send back to queue" leaves the alert unassigned; it is not re-allocated', async () => {
+    const id = await alert(retail[0], 60)
+    const who = U(await owner(id))
+    await A.alertAct(who, id, { kind: 'sendback' })
+    await A.listAlerts(U('u-hassan'), {}) // runs the background sweep
+    expect([await owner(id), await status(id)]).toEqual([null, 'Yet to start'])
+  })
+
+  it('a re-scheduled alert stays with its analyst and comes back to them on the re-schedule date', async () => {
+    const id = await alert(retail[0], 60)
+    const who = await owner(id)
+    for (let i = 1; i < 6; i++) await alert(retail[i], 60) // others' workload changes meanwhile
+    await A.alertAct(U(who), id, { kind: 'reschedule' })
+    expect([await owner(id), await status(id)]).toEqual([who, 'Re-scheduled'])
+    await expect(A.alertAct(U(who), id, { kind: 'sendback' })).rejects.toThrow(/re-scheduled/)
+    await A.sweepAlerts(new Date(Date.now() + 25 * 3600_000))
+    expect([await owner(id), await status(id)]).toEqual([who, 'WIP'])
+    const ev = await all('SELECT action FROM alert_events WHERE alert_id = ? ORDER BY id', id)
+    expect(ev.at(-1)!.action).toBe(`Re-schedule date reached: back with ${U(who).name}`)
+  })
+
+  it('"Move back to current queue" returns a re-scheduled alert to its analyst', async () => {
+    const id = await alert(retail[0], 60)
+    const who = await owner(id)
+    await A.alertAct(U(who), id, { kind: 'reschedule' })
+    const other = FO.find((u) => u !== who)!
+    await A.alertAct(U(other), id, { kind: 'requeue' })
+    expect([await owner(id), await status(id)]).toEqual([who, 'WIP'])
+  })
+
+  it('an alert re-assigned from Layla to Omar goes to Omar only, and Rebalance never moves it', async () => {
+    const ids: string[] = []
+    for (let i = 0; i < 6; i++) ids.push(await alert(retail[i], 60, 'Phishing', { skipAutoAllocate: true }))
+    for (const id of ids) await A.assignAlerts(U('u-layla'), [id])
+    await A.alertAct(U('u-layla'), ids[0], { kind: 'reassign', toUserId: 'u-omar' })
+    await A.assignAlerts(U('u-hassan'), [ids[1]], 'u-omar') // manager hands one to Omar too
+    expect([await owner(ids[0]), await owner(ids[1])]).toEqual(['u-omar', 'u-omar'])
+    const plan = await rebalance(U('u-hassan'), true)
+    expect(plan.moves.map((m) => m.id)).not.toContain(ids[0])
+    expect(plan.moves.map((m) => m.id)).not.toContain(ids[1])
+    expect([await owner(ids[0]), await owner(ids[1])]).toEqual(['u-omar', 'u-omar'])
+  })
+
+  it('re-assign is refused to someone who cannot work the alert', async () => {
+    const id = await alert(retail[0], 60)
+    await expect(A.alertAct(U(await owner(id)), id, { kind: 'reassign', toUserId: 'u-hassan' })).rejects.toThrow(/cannot work this alert/)
+  })
+
+  it('the backlog update allocates unassigned alerts, except dropped ones and the ones kept in the queue', async () => {
+    const backlog: string[] = []
+    for (let i = 0; i < 6; i++) backlog.push(await alert(retail[i], [90, 60, 40][i % 3], 'Phishing', { skipAutoAllocate: true }))
+    const dropped = await alert(retail[6], 60, 'Phishing', { skipAutoAllocate: true })
+    await A.assignAlerts(U('u-aisha'), [dropped]); await A.alertAct(U('u-aisha'), dropped, { kind: 'sendback' })
+    const kept = await alert(retail[7], 60, 'Phishing', { skipAutoAllocate: true })
+    const done = await allocateBacklog({ keepInQueue: new Set([kept]) })
+    expect(done.map((d) => d.id).sort()).toEqual([...backlog].sort())
+    for (const id of backlog) expect(await status(id)).toBe('WIP')
+    expect([await owner(dropped), await owner(kept)]).toEqual([null, null])
+    const l = await loads()
+    expect(FO.map((u) => l[u].total)).toEqual([2, 2, 2])
   })
 })
 

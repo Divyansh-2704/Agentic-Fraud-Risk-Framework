@@ -76,10 +76,12 @@ export function alertTransition(a: AlertSnapshot, actor: Actor, action: AlertAct
   }
   if (action.kind === 'requeue') {
     if (a.status !== 'Re-scheduled') return err('Only re-scheduled alerts can be moved back to the queue.')
-    return { ok: true, to: 'Yet to start', assignedTo: null, patch: { ...resumePause(), reschedule_until: null }, event: 'Moved back to current queue before re-schedule date' }
+    // A re-scheduled alert keeps its analyst, so it comes back to them (older ones without an owner are allocated by the caller).
+    return { ok: true, to: a.assignedTo ? 'WIP' : 'Yet to start', assignedTo: a.assignedTo, patch: { ...resumePause(), reschedule_until: null }, event: 'Moved back to current queue before re-schedule date' }
   }
 
   if (a.assignedTo !== actor.id) return err('Pick the alert up (assign it to yourself) before acting on it.')
+  if (a.status === 'Re-scheduled') return err('Alert is re-scheduled; move it back to the current queue first (FR-ALT-032).')
 
   switch (action.kind) {
     case 'edd':
@@ -91,7 +93,8 @@ export function alertTransition(a: AlertSnapshot, actor: Actor, action: AlertAct
     case 'reschedule': {
       if (a.rescheduleCount >= cfg.maxReschedules) return err(`Maximum ${cfg.maxReschedules} re-schedules reached (FR-ALT-030).`)
       const until = new Date(now.getTime() + cfg.rescheduleHours * 3600_000).toISOString()
-      return { ok: true, to: 'Re-scheduled', assignedTo: null, patch: { reschedule_count: a.rescheduleCount + 1, reschedule_until: until, paused_at: nowIso }, event: `Re-scheduled to ${until} (TAT paused)` }
+      // The analyst keeps the alert while it waits; it returns to them on the re-schedule date (not to the common queue).
+      return { ok: true, to: 'Re-scheduled', assignedTo: actor.id, patch: { reschedule_count: a.rescheduleCount + 1, reschedule_until: until, paused_at: nowIso }, event: `Re-scheduled to ${until} (TAT paused)` }
     }
     case 'reassign':
       if (action.toUserDept !== actor.dept) return err('Can only re-assign within the same department.')

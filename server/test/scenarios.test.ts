@@ -55,11 +55,12 @@ describe('scenario outcomes', () => {
     const r = await A.alertAct(aisha, 'ALT-TC-A04', { kind: 'edd' })
     expect(r.refused).toMatch(/not found in Siebel CRM/)
     expect(await status('ALT-TC-A04')).toBe('WIP')
-    await A.assignAlerts(layla, ['ALT-TC-A05'])
+    // A05 came back to Layla after each of her two re-schedules: no need to pick it up again.
+    expect((await get('SELECT assigned_to FROM alerts WHERE id = ?', 'ALT-TC-A05'))!.assigned_to).toBe('u-layla')
     expect(Number((await get('SELECT reschedule_count AS n FROM alerts WHERE id = ?', 'ALT-TC-A05'))!.n)).toBe(2)
     await A.alertAct(layla, 'ALT-TC-A05', { kind: 'reschedule' })
     await A.alertAct(layla, 'ALT-TC-A05', { kind: 'requeue' })
-    await A.assignAlerts(layla, ['ALT-TC-A05'])
+    expect(await status('ALT-TC-A05')).toBe('WIP')
     await expect(A.alertAct(layla, 'ALT-TC-A05', { kind: 'reschedule' })).rejects.toThrow(/Maximum 3/)
   })
 
@@ -222,8 +223,8 @@ describe('UAT issues log: fixes', () => {
   })
 
   it('issue 10: re-assign writes the colleague name in the activity log', async () => {
-    const a: any = (await A.listAlerts(U('u-aisha'), { scope: 'live', category: 'Detection', dept: 'FRAUD_OPS' })).rows.find((x: any) => x.status === 'Yet to start' && !x.id.startsWith('ALT-TC'))!
-    await A.assignAlerts(U('u-aisha'), [a.id])
+    // The seeded backlog is allocated, so take one of Aisha's own unstarted alerts.
+    const a: any = (await A.listAlerts(U('u-aisha'), { scope: 'live', category: 'Detection', dept: 'FRAUD_OPS', mine: '1' })).rows.find((x: any) => x.status === 'WIP' && !x.id.startsWith('ALT-TC'))!
     await A.alertAct(U('u-aisha'), a.id, { kind: 'reassign', toUserId: 'u-layla' })
     expect((await get("SELECT action FROM alert_events WHERE alert_id = ? AND action LIKE 'Re-assigned%' ORDER BY id DESC LIMIT 1", a.id))!.action).toBe('Re-assigned to Layla Nasser')
   })

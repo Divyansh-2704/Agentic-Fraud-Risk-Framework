@@ -4,7 +4,7 @@ import { PRECAUTION_CATALOGUE, complexityToLevel } from '../../../shared/src/ind
 import { all, get, getConfig, insert, json, nextId, nowIso, run, tx, update, type Row } from '../db.js'
 import { alertTransition, slaMinutesFor, tatMs, type AlertAction, type AlertSnapshot } from '../workflow/alert.js'
 import { AGE_BUCKETS, ageBucket, bad, canSeeAlert, forbidden, fuzzyMatch, getUser, hasRole, listUsers, MAILBOX, notFound, sendEmail, userName } from './common.js'
-import { analystForNewAlert } from './allocation.js'
+import { allocateAlert, eligibleAnalysts, lastRescheduler } from './allocation.js'
 import { analysisSummaries, enqueueAnalysis } from './ai.js'
 
 const MANDATORY_ALERT_FIELDS = ['alertDateTime', 'riskScore', 'category', 'scenarioId', 'ruleId', 'cif', 'accountNumber', 'alertType'] as const
@@ -55,14 +55,10 @@ export async function ingestAlert(p: DspPayload, opts: { id?: string; now?: Date
       if (def) await insert('alert_actions', { alert_id: id, category: def.category, step: def.step, selected: 1, prefilled: 1, vals: '{}', updated_at: created })
     }
     await insert('alert_events', { alert_id: id, ts: created, actor: 'system', action: 'Ingested from DSP', from_status: null, to_status: held ? 'Hold' : 'Yet to start', comment: dq.length ? `Data quality exception: ${dq.join(', ')}` : `Triage: ${complexity} (${complexityToLevel(complexity as any)}), routed to ${dept}` })
-    // FR-ALT-047/048 + FR-ALT-012: balanced auto-allocation on arrival (always for prevention, configurable for detection)
+    // FR-ALT-047/048 + FR-ALT-012: balanced auto-allocation on arrival (allocation.ts; on for both categories by default)
     const auto = getConfig<{ prevention: boolean; detection: boolean }>('autoAllocate', { prevention: true, detection: true })
     if (!opts.skipAutoAllocate && ((p.category === 'Prevention' && auto.prevention) || (p.category === 'Detection' && auto.detection))) {
-      const analyst = await analystForNewAlert((await get('SELECT * FROM alerts WHERE id = ?', id))!)
-      if (analyst) {
-        await update('alerts', 'id', id, { assigned_to: analyst, assigned_at: created, status: held ? 'Hold' : 'WIP' })
-        await insert('alert_events', { alert_id: id, ts: created, actor: 'system', action: `Auto-allocated to ${userName(analyst)}`, from_status: null, to_status: held ? 'Hold' : 'WIP', comment: 'Balanced allocation: open-alert total, then priority mix, then typology mix (same customer stays with one analyst).' })
-      }
+      await allocateAlert((await get('SELECT * FROM alerts WHERE id = ?', id))!, { ts: created })
     }
   })
   // Pre-analyse on arrival: the AI disposition agent (masked data only) runs in the background.
@@ -74,9 +70,17 @@ export async function ingestAlert(p: DspPayload, opts: { id?: string; now?: Date
 export async function sweepAlerts(now = new Date()) {
   const nowIsoStr = now.toISOString()
   for (const a of await all("SELECT * FROM alerts WHERE status = 'Re-scheduled' AND reschedule_until <= ?", nowIsoStr)) {
+    // Claim the row atomically so two concurrent sweeps never return it twice.
+    const claimed = await run("UPDATE alerts SET status = 'Yet to start' WHERE id = ? AND status = 'Re-scheduled'", a.id)
+    if (!claimed.changes) continue
     const paused = a.paused_at ? now.getTime() - new Date(a.paused_at).getTime() : 0
-    await update('alerts', 'id', a.id, { status: 'Yet to start', paused_ms: Number(a.paused_ms ?? 0) + paused, paused_at: null, reschedule_until: null })
-    await insert('alert_events', { alert_id: a.id, ts: nowIsoStr, actor: 'system', action: 'Re-schedule date reached: back in queue', from_status: 'Re-scheduled', to_status: 'Yet to start', comment: null })
+    // Back to the analyst who re-scheduled it; if they can no longer work it, balanced allocation picks someone else.
+    const owner = a.assigned_to ?? await lastRescheduler(a.id)
+    const keep = owner && eligibleAnalysts(a.dept, a.entity).some((x) => x.id === owner) ? owner : null
+    const to = keep ? 'WIP' : 'Yet to start'
+    await update('alerts', 'id', a.id, { status: to, assigned_to: keep, paused_ms: Number(a.paused_ms ?? 0) + paused, paused_at: null, reschedule_until: null })
+    await insert('alert_events', { alert_id: a.id, ts: nowIsoStr, actor: 'system', action: keep ? `Re-schedule date reached: back with ${userName(keep)}` : 'Re-schedule date reached: back in queue', from_status: 'Re-scheduled', to_status: to, comment: null })
+    if (!keep) await allocateAlert({ ...a, status: 'Yet to start', assigned_to: null }, { ts: nowIsoStr })
   }
   const sla = getConfig<Record<string, number>>('slaMinutes')
   for (const a of await all("SELECT * FROM alerts WHERE status <> 'Closed' AND category = 'Prevention' AND escalated = 0")) {
@@ -203,7 +207,8 @@ export async function alertWorkspace(u: User, id: string) {
     events: (await all('SELECT * FROM alert_events WHERE alert_id = ? ORDER BY ts DESC, id DESC', id)).map((e) => ({ ...e, actor_name: userName(e.actor) ?? e.actor })),
     emails: await all("SELECT * FROM outbox WHERE related_type = 'alert' AND related_id = ? ORDER BY ts DESC, id DESC", id),
     evidence: await all('SELECT * FROM evidence WHERE alert_id = ? ORDER BY uploaded_at DESC', id),
-    analysts: listUsers().filter((x) => x.dept === u.dept && x.id !== u.id).map((x) => ({ id: x.id, name: x.name })),
+    // Colleagues who can work this alert (department role + entity): the re-assign and manager-assignment lists.
+    analysts: eligibleAnalysts(a.dept, a.entity).map((x) => ({ id: x.id, name: x.name })),
   }
 }
 
@@ -219,6 +224,8 @@ export async function alertAct(u: User, id: string, body: any): Promise<{ result
     case 'reassign': {
       const target = getUser(body.toUserId)
       if (!target) throw bad('Unknown user')
+      // Only to a colleague who can work this alert (department role + customer entity); it then stays with them.
+      if (!eligibleAnalysts(a.dept, a.entity).some((x) => x.id === target.id)) throw bad(`${target.name} cannot work this alert (needs the ${a.review_team} analyst role and the ${a.entity} entity).`)
       action = { kind: 'reassign', toUserId: target.id, toUserDept: target.dept, toUserName: target.name }; break
     }
     case 'refer_fpi': action = { kind: 'refer_fpi', note: String(body.note ?? '') }; break
@@ -268,6 +275,8 @@ async function sideEffects(u: User, a: Row, action: AlertAction, patch: Row) {
   if (action.kind === 'edd') {
     await insert('alert_actions', { alert_id: a.id, category: 'EDD', step: 'EDD SR Raised', selected: 1, prefilled: 0, vals: JSON.stringify({ 'SR reference': patch.edd_sr, Date: nowIso().slice(0, 10) }), updated_at: nowIso() })
   }
+  // A re-scheduled alert from before owners were kept has nobody to return to: allocate it now.
+  if (action.kind === 'requeue' && !patch.assigned_to) await allocateAlert({ ...a, ...patch }, { prefer: await lastRescheduler(a.id) })
   if (action.kind === 'decide' || action.kind === 'prevention_decide') {
     // FR-ALT-043: decision interfaced back to DSP and CRM
     await insert('alert_events', { alert_id: a.id, ts: nowIso(), actor: 'system', action: 'Decision sent to DSP + CRM', from_status: 'Closed', to_status: 'Closed', comment: `${patch.decision} / ${patch.sub_class}` })
