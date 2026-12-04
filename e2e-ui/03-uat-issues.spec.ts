@@ -51,6 +51,7 @@ test('#5 / #6 / #7 TC-A04 CRM refusal is a handled message (no HTTP error); cale
   expect(errors).toEqual([])
   await btn(page, /^Re-schedule \+24h/).click()
   await expectHeaderStatus(page, 'Re-scheduled')
+  await expect(main(page)).toContainText('Back with you on') // a re-scheduled alert stays with the analyst
   await openAs(page, 'u-aisha', '/calendar')
   const entry = main(page).locator('.cal-ev', { hasText: 'Re-scheduled alert: Lucas Moreau' })
   if (!(await entry.count())) await main(page).getByRole('button', { name: '›' }).click() // tomorrow may be next month

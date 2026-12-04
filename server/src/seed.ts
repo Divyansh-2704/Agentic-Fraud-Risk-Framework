@@ -1,14 +1,16 @@
 // Seeds bank-style synthetic data and replays real workflows (through the same services the API uses),
 // so every case has a genuine audit trail. Run: npm run seed
 import type { User } from '../../shared/src/index.js'
-import { advisoryLock, all, clearCache, closeDb, dbInfo, exec, freezeCache, get, getConfig, initDb, insert, LOCKS, nowIso, refreshCache, setCachedUsers, setClock, setConfig, TABLES, tx, update } from './db.js'
+import { advisoryLock, all, clearCache, closeDb, dbInfo, exec, freezeCache, get, getConfig, initDb, insert, json, LOCKS, nowIso, refreshCache, setCachedUsers, setClock, setConfig, TABLES, tx, update } from './db.js'
 import { DEFAULT_ROUTING_RULES } from './workflow/routing.js'
 import { AGENTS } from '../../shared/src/index.js'
 import * as A from './services/alerts.js'
 import { AI_DEFAULTS } from './services/ai.js'
 import * as C from './services/cases.js'
 import { getUser } from './services/common.js'
+import { allocateBacklog, eligibleAnalysts, lastRescheduler } from './services/allocation.js'
 import { seedScenarios } from './scenarios.js'
+import { SCENARIOS } from '../../shared/src/scenarios.js'
 
 // ---------- deterministic randomness ----------
 let seed = 20261103
@@ -25,14 +27,38 @@ export async function resetDb() {
   clearCache()
 }
 
-/** Config schema version. Older databases (seeded before balanced allocation / the AI agent) are upgraded on start. */
-const CONFIG_VERSION = 2
+/** Test-pack alerts whose test starts with the alert in the common queue ("Assign to me"): they stay unassigned. */
+export const testPackQueueAlerts = () => new Set(SCENARIOS.filter((s) => s.startStatus === 'Yet to start').flatMap((s) => s.records).filter((r) => r.startsWith('ALT-')))
+
+/** Config schema version. Older databases are upgraded on start (once; the lock stops two instances doing it twice). */
+const CONFIG_VERSION = 3
 export async function migrateConfig() {
   if (Number(getConfig('configVersion', 1)) >= CONFIG_VERSION) return
-  // v2: balanced auto-allocation of every new alert (detection too) and the AI disposition agent settings.
-  await setConfig('autoAllocate', { prevention: true, detection: true })
-  if (!getConfig('aiAgent', null)) await setConfig('aiAgent', AI_DEFAULTS)
-  await setConfig('configVersion', CONFIG_VERSION)
+  await tx(async () => {
+    await advisoryLock(LOCKS.seed)
+    const v = Number(json((await get<{ value: string }>('SELECT value FROM config WHERE key = ?', 'configVersion'))?.value, 1))
+    if (v >= CONFIG_VERSION) return
+    if (v < 2) {
+      // v2: balanced auto-allocation of every new alert (detection too) and the AI disposition agent settings.
+      await setConfig('autoAllocate', { prevention: true, detection: true })
+      if (!getConfig('aiAgent', null)) await setConfig('aiAgent', AI_DEFAULTS)
+    }
+    if (v < 3) {
+      // v3: every alert in the queue has an owner. Re-scheduled alerts keep the analyst who re-scheduled them, and the
+      // backlog left unassigned by older versions is allocated (only deliberately dropped alerts stay in the queue).
+      const ts = nowIso()
+      for (const a of await all("SELECT * FROM alerts WHERE status = 'Re-scheduled' AND assigned_to IS NULL")) {
+        const owner = await lastRescheduler(a.id)
+        if (!owner || !eligibleAnalysts(a.dept, a.entity).some((x) => x.id === owner)) continue
+        await update('alerts', 'id', a.id, { assigned_to: owner })
+        await insert('alert_events', { alert_id: a.id, ts, actor: 'system', action: `Kept with ${getUser(owner)?.name ?? owner}`, from_status: a.status, to_status: a.status, comment: 'Returned to the analyst who re-scheduled it.' })
+      }
+      const done = await allocateBacklog({ keepInQueue: testPackQueueAlerts(), ts })
+      console.log(`Allocation update: ${done.length} unassigned alert(s) allocated.`)
+    }
+    await setConfig('configVersion', CONFIG_VERSION)
+  })
+  await refreshCache()
 }
 
 export async function seedConfig() {
@@ -184,10 +210,10 @@ async function seedEverything() {
   await seedConfig()
   await seedUsers()
   const custs = await seedCustomers()
-  // The demo backlog is replayed with its historical states: detection alerts stay in the shared queue until picked
-  // (as before the balanced allocation existed) and nothing is sent to the AI agent. Both switch on at the end, so
-  // every alert that arrives after seeding is auto-allocated and pre-analysed. Run a Rebalance / AI backfill to apply
-  // them to the backlog.
+  // The demo history is replayed with detection allocation off, so the replay can hand chosen alerts to named analysts
+  // and nothing is sent to the AI agent. Before the test pack is added, the rest of the backlog is allocated by the
+  // balanced rules (allocation.ts), so no alert waits unassigned. Both settings switch on at the end, so every alert
+  // that arrives after seeding is auto-allocated and pre-analysed. Run the AI backfill to analyse the backlog.
   await setConfig('autoAllocate', { prevention: true, detection: false })
   await setConfig('aiAgent', { ...AI_DEFAULTS, autoAnalyse: false })
 
@@ -342,7 +368,12 @@ async function seedEverything() {
   { at(20 * HOUR); await C.createCase(rashid, { cif: custs[24], description: 'FP&I received an external bank notification about funds from this customer. Please perform initial checks and precautionary steps.' }) }
   { at(6 * HOUR); await C.createCase(sup, { cif: custs[25], srNumber: 'SR-55120934', description: 'Customer complaint SR: unrecognised card transactions abroad.' }, { system: true }) }
 
-  // (o) Test-scenario pack: fixed-ID records for every alert / case situation (see shared/src/scenarios.ts)
+  // Every alert in the queue system has an owner: allocate the replayed backlog by the balanced rules.
+  setClock(null)
+  await allocateBacklog()
+
+  // (o) Test-scenario pack: fixed-ID records for every alert / case situation (see shared/src/scenarios.ts).
+  // Its "pick from the queue" alerts stay unassigned on purpose (their tests start with "Assign to me").
   setClock(null)
   await seedScenarios()
 

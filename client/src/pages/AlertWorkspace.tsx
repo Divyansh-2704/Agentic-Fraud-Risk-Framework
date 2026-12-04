@@ -204,16 +204,21 @@ function ActionPanel({ d, meta }: { d: any; meta: any }) {
             {a.case_id ? <Link className="btn btn-primary" to={`/cases/${a.case_id}`}>Open case {a.case_id}</Link>
               : (a.decision === 'Confirmed Fraud' || a.decision === 'Reject') && (a.serviced_by === me.id) && <button className="btn btn-accent" onClick={async () => { const r = await act(() => api(`/alerts/${a.id}/case`, { method: 'POST' }), 'Case created and FP&I notified'); if (r) nav(`/cases/${(r as any).caseId}`) }}>Create a case for investigation</button>}
           </>
+        ) : a.status === 'Re-scheduled' ? (
+          // A re-scheduled alert keeps its analyst and comes back to them on the re-schedule date.
+          <>
+            {canWork && <button className="btn btn-primary" onClick={() => run({ kind: 'requeue' }, 'Moved back to current queue')}>Move back to current queue</button>}
+            <div className="small muted">Back {a.assigned_to ? `with ${mine ? 'you' : a.assigned_name}` : 'in the queue'} on {fmtDateTime(a.reschedule_until)}. TAT is paused.</div>
+          </>
         ) : !a.assigned_to ? (
-          a.status === 'Re-scheduled'
-            ? <>{canWork && <button className="btn btn-primary" onClick={() => run({ kind: 'requeue' }, 'Moved back to current queue')}>Move back to current queue</button>}<div className="small muted">Back in the queue on {fmtDateTime(a.reschedule_until)}. TAT is paused.</div></>
-            : canWork ? <button className="btn btn-accent" onClick={() => act(() => api('/alerts/assign', { method: 'POST', body: { ids: [a.id] } }), 'Alert assigned to you')}>Assign to me</button>
+          canWork ? <button className="btn btn-accent" onClick={() => act(() => api('/alerts/assign', { method: 'POST', body: { ids: [a.id] } }), 'Alert assigned to you')}>Assign to me</button>
+            : hasRole(me, 'MANAGER', 'SUPER_USER') ? <ReassignAny a={a} analysts={d.analysts} />
               : <div className="muted small">Only the {a.review_team} team can work this alert.</div>
         ) : !mine ? (
           <>
             <div className="small">Assigned to <b>{a.assigned_name}</b> since {fmtDateTime(a.assigned_at)}.</div>
             {a.status === 'Referred to FP&I' && isFpi && <button className="btn btn-accent" onClick={() => setModal('fpi')}>Respond to referral</button>}
-            {hasRole(me, 'MANAGER', 'SUPER_USER') && <ReassignAny a={a} />}
+            {hasRole(me, 'MANAGER', 'SUPER_USER') && <ReassignAny a={a} analysts={d.analysts} />}
           </>
         ) : (
           <>
@@ -253,7 +258,8 @@ function ActionPanel({ d, meta }: { d: any; meta: any }) {
       {modal === 'fpi' && <FpiResponse a={a} onClose={() => setModal(null)} />}
       {modal === 'reassign' && (
         <Modal title="Re-assign alert" onClose={() => setModal(null)} footer={<><button className="btn" onClick={() => setModal(null)}>Cancel</button><button className="btn btn-primary" disabled={!target} onClick={async () => { await run({ kind: 'reassign', toUserId: target }, 'Alert re-assigned'); setModal(null) }}>Re-assign</button></>}>
-          <Field label="Analyst"><Select value={target} onChange={setTarget} options={d.analysts.map((u: any) => ({ value: u.id, label: u.name }))} /></Field>
+          <Field label="Analyst"><Select value={target} onChange={setTarget} options={d.analysts.filter((u: any) => u.id !== me.id).map((u: any) => ({ value: u.id, label: u.name }))} /></Field>
+          <div className="small muted">The alert goes to this analyst only and stays with them until they act on it.</div>
         </Modal>
       )}
     </Card>
@@ -271,13 +277,12 @@ function FpiResponse({ a, onClose }: { a: any; onClose: () => void }) {
   )
 }
 
-function ReassignAny({ a }: { a: any }) {
-  const users = useApi<any[]>('/users')
+function ReassignAny({ a, analysts }: { a: any; analysts: { id: string; name: string }[] }) {
   const act = useAct()
   const [t, setT] = useState('')
   return (
     <div className="row">
-      <div style={{ flex: 1 }}><Select value={t} onChange={setT} placeholder="Assign to analyst…" options={(users.data ?? []).filter((u) => u.dept === a.dept).map((u) => ({ value: u.id, label: u.name }))} /></div>
+      <div style={{ flex: 1 }}><Select value={t} onChange={setT} placeholder="Assign to analyst…" options={analysts.filter((u) => u.id !== a.assigned_to).map((u) => ({ value: u.id, label: u.name }))} /></div>
       <button className="btn btn-sm" disabled={!t} onClick={() => act(() => api('/alerts/assign', { method: 'POST', body: { ids: [a.id], toUserId: t } }), 'Assigned')}>Assign</button>
     </div>
   )

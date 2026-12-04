@@ -87,7 +87,7 @@ function RebalanceModal({ onClose }: { onClose: () => void }) {
       footer={<>{!done && <button className="btn btn-accent" disabled={!plan?.moves.length} onClick={apply}>Move {plan?.moves.length ?? ''} alert(s)</button>}<button className="btn" onClick={onClose}>{done ? 'Close' : 'Cancel'}</button></>}>
       {err ? <div className="alert-box error">{err}</div> : !plan ? <Loading /> : (
         <div className="stack">
-          <p className="small muted" style={{ margin: 0 }}>Open alerts are shared so each analyst has the same number, then the same High / Medium / Low mix, then a mix of fraud typologies. Only alerts nobody has started are moved; alerts of one customer stay with one analyst.</p>
+          <p className="small muted" style={{ margin: 0 }}>Open alerts are shared so each analyst has the same number, then the same High / Medium / Low mix, then a similar total risk score, then a mix of fraud typologies. Only alerts nobody has started are moved; alerts handed to a named analyst (re-assigned or assigned by a manager) stay with them, and alerts of one customer stay with one analyst.</p>
           {done && <div className="alert-box info">Done: {plan.moves.length} alert(s) moved. Each analyst can see them under My alerts.</div>}
           <table className="tbl">
             <thead><tr><th>Analyst</th><th>Queue</th><th>Open alerts now</th><th>{done ? 'Open alerts after' : 'After rebalance'}</th><th>High / Medium / Low after</th><th>Typologies after</th></tr></thead>

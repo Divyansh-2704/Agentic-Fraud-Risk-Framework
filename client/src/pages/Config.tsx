@@ -87,7 +87,7 @@ export function ConfigPage() {
               {(['prevention', 'detection'] as const).map((k) => (
                 <label key={k} className="check"><input type="checkbox" disabled={!isSuper} checked={!!cfg.autoAllocate?.[k]} onChange={(e) => setCfg({ ...cfg, autoAllocate: { ...cfg.autoAllocate, [k]: e.target.checked } })} /> Auto-allocate {k} alerts when they arrive</label>
               ))}
-              <div className="small muted">Balanced rules: the analyst with the fewest open alerts first, then the fewest of the same priority, then the fewest of the same fraud typology. Alerts of one customer stay with one analyst. Managers can redistribute unstarted alerts with Rebalance workload on the alert queue.</div>
+              <div className="small muted">Balanced rules: the analyst with the fewest open alerts first, then the fewest of the same priority, then the lowest total risk score, then the fewest of the same fraud typology. Alerts of one customer stay with one analyst. An alert is unassigned only when someone sends it back to the common queue. Managers can redistribute unstarted alerts with Rebalance workload on the alert queue.</div>
             </div>
           </Card>
           <Card title="AI disposition agent" actions={isSuper && <button className="btn btn-sm btn-primary" onClick={() => save('aiAgent')}>Save</button>}>

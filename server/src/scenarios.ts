@@ -158,7 +158,7 @@ async function seedScenarioAlerts() {
     const id = await alert('ALT-TC-A05', '8800105', R.PHISH, { ago: 3 * DAY, score: 64, txn: 'F1' })
     at(70 * HOUR); await A.assignAlerts(layla, [id]); await A.alertAct(layla, id, { kind: 'reschedule' })
     await A.sweepAlerts(new Date(Date.now() - 46 * HOUR))
-    at(40 * HOUR); await A.assignAlerts(layla, [id]); await A.alertAct(layla, id, { kind: 'reschedule' })
+    at(40 * HOUR); await A.alertAct(layla, id, { kind: 'reschedule' }) // it came back to Layla, who re-scheduled it
     await A.sweepAlerts(new Date(Date.now() - 16 * HOUR))
     setClock(null)
   }

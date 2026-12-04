@@ -1,10 +1,15 @@
 // Balanced alert allocation (FR-ALT-047/048 + FR-ALT-012), used when an alert arrives and by the manager's Rebalance.
+// Every alert in the queue system has an owner. An alert is unassigned only when someone deliberately drops it back
+// to the common queue (analyst "Send back to queue", FP&I "back to the common queue") or when no analyst can work it
+// (no one with the department's role and the customer's entity).
 // Rules, in order:
-//   1. Equal totals: the analyst with the fewest open alerts (existing + new) gets the next one.
+//   1. Backlog: the analyst with the fewest open alerts (existing + new) gets the next one.
 //   2. Priority mix: on a tie, the analyst with the fewest open alerts of that priority (High / Medium / Low).
-//   3. Typology mix: still tied, the analyst with the fewest open alerts of that fraud typology.
+//   3. Risk score: still tied, the analyst whose open alerts add up to the lowest total risk score.
+//   4. Typology mix: still tied, the analyst with the fewest open alerts of that fraud typology.
 // Alerts of the same customer stay with one analyst, so they can still be decided together (FR-ALT-011).
-// Rebalance only moves alerts nobody has started working on.
+// Rebalance only moves alerts that were placed by the system (or picked by the analyst) and nobody has started:
+// an alert a person handed to a named colleague (re-assign, manager assignment) stays with that colleague.
 import type { User } from '../../../shared/src/index.js'
 import { all, insert, nowIso, tx, update, type Row } from '../db.js'
 import { bad, forbidden, hasRole, listUsers, userName } from './common.js'
@@ -12,11 +17,17 @@ import { bad, forbidden, hasRole, listUsers, userName } from './common.js'
 const DEPT_ROLE = { FRAUD_OPS: 'FO_ANALYST', GOVERNANCE: 'GOVERNANCE', HR: 'HR' } as const
 /** Statuses an unstarted alert can be in; anything else (EDD, referred, re-scheduled, closed) means work has begun. */
 const MOVABLE_STATUSES = ['Yet to start', 'WIP', 'Hold']
-const ASSIGNMENT_EVENT = /^(Picked from queue|Assigned to |Auto-allocated|Rebalanced)/
+/** Human events that do not count as work: the system's own placements and an analyst picking from the queue. */
+const MOVABLE_ASSIGNMENT_EVENT = /^(Picked from queue|Auto-allocated|Rebalanced)/
+/** Events that change who owns an alert; the latest one says whether the alert was deliberately dropped. */
+const OWNERSHIP_EVENT = /^(Picked from queue|Assigned to |Re-assigned to |Auto-allocated|Rebalanced|Re-schedule date reached|Moved back to current queue|Sent back to common queue|FP&I responded \(back to common queue\)|Kept with )/
+const DROP_EVENT = /^(Sent back to common queue|FP&I responded \(back to common queue\))/
+export const ALLOCATION_RULES = 'Balanced allocation: open-alert backlog, then priority mix, then total risk score, then typology mix (same customer stays with one analyst).'
 
-export interface Load { total: number; priority: Record<string, number>; typology: Record<string, number> }
-const emptyLoad = (): Load => ({ total: 0, priority: {}, typology: {} })
+export interface Load { total: number; priority: Record<string, number>; risk: number; typology: Record<string, number> }
+const emptyLoad = (): Load => ({ total: 0, priority: {}, risk: 0, typology: {} })
 const typologyOf = (a: Row) => String(a.typology ?? a.alert_type ?? 'Unknown')
+const riskOf = (a: Row) => Number(a.risk_score ?? 0)
 
 /** Analysts who may work alerts of this department and entity (same rule as the Chinese wall). */
 export function eligibleAnalysts(dept: string, entity: string): User[] {
@@ -29,13 +40,14 @@ function addToLoad(load: Load, alerts: Row[]) {
   for (const a of alerts) {
     load.total++
     load.priority[a.priority] = (load.priority[a.priority] ?? 0) + 1
+    load.risk += riskOf(a)
     load.typology[typologyOf(a)] = (load.typology[typologyOf(a)] ?? 0) + 1
   }
 }
 
 /** Open-alert workload per analyst (alerts of every department count: it is one person's workload). */
 export async function currentLoads(exclude: Set<string> = new Set()): Promise<Map<string, Load>> {
-  const rows = await all("SELECT id, assigned_to, priority, typology, alert_type FROM alerts WHERE assigned_to IS NOT NULL AND status <> 'Closed'")
+  const rows = await all("SELECT id, assigned_to, priority, risk_score, typology, alert_type FROM alerts WHERE assigned_to IS NOT NULL AND status <> 'Closed'")
   const loads = new Map<string, Load>()
   for (const a of rows) {
     if (exclude.has(a.id)) continue
@@ -45,12 +57,12 @@ export async function currentLoads(exclude: Set<string> = new Set()): Promise<Ma
   return loads
 }
 
-/** Picks the analyst for a group of alerts (one customer) by the three rules above; ties fall back to a stable order. */
+/** Picks the analyst for a group of alerts (one customer) by the four rules above; ties fall back to a stable order. */
 export function pickAnalyst(candidates: User[], loads: Map<string, Load>, group: Row[]): User | null {
   if (!candidates.length) return null
   const score = (u: User) => {
     const l = loads.get(u.id) ?? emptyLoad()
-    return [l.total, group.reduce((s, a) => s + (l.priority[a.priority] ?? 0), 0), group.reduce((s, a) => s + (l.typology[typologyOf(a)] ?? 0), 0)]
+    return [l.total, group.reduce((s, a) => s + (l.priority[a.priority] ?? 0), 0), l.risk, group.reduce((s, a) => s + (l.typology[typologyOf(a)] ?? 0), 0)]
   }
   const scored = candidates.map((u, i) => ({ u, s: [...score(u), i] }))
   scored.sort((x, y) => { for (let k = 0; k < x.s.length; k++) if (x.s[k] !== y.s[k]) return x.s[k] - y.s[k]; return 0 })
@@ -67,6 +79,60 @@ export async function analystForNewAlert(a: Row): Promise<string | null> {
   return pickAnalyst(candidates, await currentLoads(new Set([a.id])), [a])?.id ?? null
 }
 
+/** The analyst who last re-scheduled the alert (alerts re-scheduled before owners were kept have no assignee). */
+export async function lastRescheduler(alertId: string): Promise<string | null> {
+  const e = await all<{ actor: string }>("SELECT actor FROM alert_events WHERE alert_id = ? AND action LIKE 'Re-scheduled to %' ORDER BY ts DESC, id DESC LIMIT 1", alertId)
+  return e[0]?.actor ?? null
+}
+
+/** True when the latest change of owner was a deliberate drop to the common queue. */
+export async function wasDropped(alertId: string): Promise<boolean> {
+  const events = await all<{ action: string }>('SELECT action FROM alert_events WHERE alert_id = ? ORDER BY ts DESC, id DESC', alertId)
+  const last = events.find((e) => OWNERSHIP_EVENT.test(e.action))
+  return !!last && DROP_EVENT.test(last.action)
+}
+
+/**
+ * Gives an unassigned alert an owner: `prefer` (e.g. the analyst who re-scheduled it) when they can still work it,
+ * otherwise the balanced pick. Logs the allocation. Returns the analyst, or null when nobody can work the alert.
+ */
+export async function allocateAlert(a: Row, opts: { ts?: string; prefer?: string | null; actor?: string } = {}): Promise<string | null> {
+  const ts = opts.ts ?? nowIso()
+  const candidates = eligibleAnalysts(a.dept, a.entity)
+  const preferred = opts.prefer && candidates.some((c) => c.id === opts.prefer) ? opts.prefer : null
+  const to = preferred ?? await analystForNewAlert(a)
+  if (!to) return null
+  const status = a.status === 'Yet to start' ? 'WIP' : a.status
+  await update('alerts', 'id', a.id, { assigned_to: to, assigned_at: ts, status })
+  await insert('alert_events', {
+    alert_id: a.id, ts, actor: opts.actor ?? 'system', from_status: a.status, to_status: status,
+    action: preferred ? `Kept with ${userName(to)}` : `Auto-allocated to ${userName(to)}`,
+    comment: preferred ? 'Returned to the analyst who re-scheduled it.' : ALLOCATION_RULES,
+  })
+  return to
+}
+
+/**
+ * Allocates every open alert that is sitting unassigned in the queue without having been dropped there: the backlog
+ * left by older versions (detection allocation switched off, alerts returned from a re-schedule). `keepInQueue` lists
+ * alerts that must stay in the common queue (the test pack's "pick from the queue" records). Highest priority first.
+ */
+export async function allocateBacklog(opts: { keepInQueue?: Set<string>; ts?: string } = {}) {
+  const ts = opts.ts ?? nowIso()
+  const rank: Record<string, number> = { High: 0, Medium: 1, Low: 2 }
+  const rows = (await all("SELECT * FROM alerts WHERE assigned_to IS NULL AND status IN ('Yet to start', 'Hold') ORDER BY created_at, id"))
+    .sort((x, y) => (rank[x.priority] ?? 3) - (rank[y.priority] ?? 3))
+  const out: { id: string; to: string }[] = []
+  for (const a of rows) {
+    if (await wasDropped(a.id)) continue
+    const prefer = Number(a.reschedule_count ?? 0) > 0 ? await lastRescheduler(a.id) : null
+    if (!prefer && opts.keepInQueue?.has(a.id)) continue
+    const to = await allocateAlert(a, { ts, prefer })
+    if (to) out.push({ id: a.id, to })
+  }
+  return out
+}
+
 /** True when nobody has worked the alert yet: no decision, no analyst action, no edits, notes or evidence. */
 async function unstartedIds(alerts: Row[]): Promise<Set<string>> {
   if (!alerts.length) return new Set()
@@ -74,7 +140,7 @@ async function unstartedIds(alerts: Row[]): Promise<Set<string>> {
   const marks = (sql: string) => all<{ alert_id: string }>(sql.replace('$IDS', ids.map(() => '?').join(',')), ...ids)
   const touched = new Set<string>()
   for (const e of await all<{ alert_id: string; action: string }>(`SELECT alert_id, action FROM alert_events WHERE actor <> 'system' AND alert_id IN (${ids.map(() => '?').join(',')})`, ...ids)) {
-    if (!ASSIGNMENT_EVENT.test(e.action)) touched.add(e.alert_id)
+    if (!MOVABLE_ASSIGNMENT_EVENT.test(e.action)) touched.add(e.alert_id) // includes re-assign / manager assignment
   }
   for (const r of await marks('SELECT DISTINCT alert_id FROM evidence WHERE alert_id IN ($IDS)')) touched.add(r.alert_id)
   const created = new Map(alerts.map((a) => [a.id, a.created_at]))
@@ -98,6 +164,7 @@ function improveBySwaps(placed: { g: Row[]; to: string }[], loads: Map<string, L
     for (const a of g) {
       l.total += sign
       l.priority[a.priority] = (l.priority[a.priority] ?? 0) + sign
+      l.risk += sign * riskOf(a)
       l.typology[typologyOf(a)] = (l.typology[typologyOf(a)] ?? 0) + sign
     }
   }
