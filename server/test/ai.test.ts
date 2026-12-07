@@ -1,6 +1,7 @@
 // Disposition agent pipeline against local mock services (no real LLM, no Python needed):
-// masking happens before the LLM call, the LLM never sees real values, the analyst sees real values, the answer is
-// validated and grounded, and the agent fails closed when masking is unavailable.
+// masking happens before the Claude call, Claude never sees real values, the analyst sees real values, the answer is
+// validated and grounded, and the agent fails closed when masking is unavailable. The mock speaks the Anthropic
+// Messages API; the official SDK is pointed at it with ANTHROPIC_BASE_URL.
 import express from 'express'
 import type { AddressInfo } from 'node:net'
 import type { Server } from 'node:http'
@@ -32,9 +33,10 @@ function mockMask(data: unknown) {
   return { masked: JSON.parse(text), mapping, stats: { PERSON: 1 }, engine: 'mock presidio' }
 }
 
+type Mode = 'good' | 'ungrounded' | 'bad-then-good' | 'low-credit' | 'bad-key' | 'empty-once' | 'overloaded' | 'refusal' | 'fallback'
 let maskUp = true
-let llmMode: 'good' | 'ungrounded' | 'bad-then-good' | 'no-credits' | 'bad-key' | 'empty-once' | 'all-down' = 'good'
-let llmCalls: any[] = []
+let llmMode: Mode = 'good'
+let llmCalls: { body: any; headers: Record<string, any> }[] = []
 let realValues: string[] = []
 const servers: Server[] = []
 const listen = (app: express.Express) => new Promise<string>((res) => { const s = app.listen(0, () => res(`http://127.0.0.1:${(s.address() as AddressInfo).port}`)); servers.push(s) })
@@ -57,31 +59,37 @@ function llmAnswer(masked: any) {
     draft_rationale: `${name} (${masked.customer.cif}) paid a new beneficiary; confirmed fraud indicators.` }
 }
 
+const message = (model: string, content: any[], stop_reason = 'end_turn', extra: object = {}) =>
+  ({ id: `msg_${llmCalls.length}`, type: 'message', role: 'assistant', model, content, stop_reason, stop_sequence: null, stop_details: null, usage: { input_tokens: 1200, output_tokens: 300 }, ...extra })
+const apiError = (r: express.Response, status: number, type: string, msg: string) => r.status(status).set('retry-after-ms', '1').json({ type: 'error', error: { type, message: msg } })
+
 beforeAll(async () => {
   await resetDb(); await seedConfig(); await seedUsers(); await seedCustomers()
   const mask = express(); mask.use(express.json({ limit: '10mb' }))
   mask.get('/health', (_q, r) => r.json({ ok: true }))
   mask.post('/mask', (q, r) => (maskUp ? r.json(mockMask(q.body.data)) : r.status(503).json({ error: 'down' })))
   const llm = express(); llm.use(express.json({ limit: '10mb' }))
-  llm.post('/chat/completions', (q, r) => {
-    llmCalls.push(q.body)
-    const main = q.body.model === 'anthropic/claude-sonnet-5.5'
-    if (llmMode === 'no-credits' && main) return r.status(402).json({ error: { code: 402, message: 'Insufficient credits. This account never purchased credits.' } })
-    if (llmMode === 'bad-key') return r.status(401).json({ error: { code: 401, message: 'User not found.' } })
-    if (llmMode === 'all-down') return r.status(503).json({ error: { code: 503, message: 'No endpoints available' } })
-    if (llmMode === 'empty-once' && llmCalls.length === 1) return r.json({ choices: [{ finish_reason: 'length', message: { content: '' } }] })
-    const prompt = q.body.messages.map((m: any) => m.content).join('\n')
+  llm.post('/v1/messages', (q, r) => {
+    llmCalls.push({ body: q.body, headers: q.headers })
+    const model = q.body.model
+    if (llmMode === 'bad-key') return apiError(r, 401, 'authentication_error', 'invalid x-api-key')
+    if (llmMode === 'low-credit') return apiError(r, 400, 'invalid_request_error', 'Your credit balance is too low to access the Anthropic API.')
+    if (llmMode === 'overloaded') return apiError(r, 529, 'overloaded_error', 'Overloaded')
+    if (llmMode === 'refusal') return r.json(message(model, [], 'refusal', { stop_details: { type: 'refusal', category: 'cyber', explanation: 'declined' } }))
+    if (llmMode === 'empty-once' && llmCalls.length === 1) return r.json(message(model, [{ type: 'text', text: '' }], 'max_tokens'))
+    const prompt = JSON.stringify(q.body.messages) + String(q.body.system)
     const leaked = realValues.filter((v) => prompt.includes(v))
-    if (leaked.length) return r.status(500).json({ error: { message: `REAL DATA LEAKED TO LLM: ${leaked.join(', ')}` } })
-    const masked = JSON.parse(q.body.messages[1].content.split('<alert_data>\n')[1].split('\n</alert_data>')[0])
-    const content = llmMode === 'bad-then-good' && llmCalls.length === 1 ? 'Sorry, here is my view: it is fraud.' : JSON.stringify(llmAnswer(masked))
-    r.json({ model: q.body.model, choices: [{ message: { content } }], usage: { total_tokens: 1234 } })
+    if (leaked.length) return apiError(r, 500, 'api_error', `REAL DATA LEAKED TO LLM: ${leaked.join(', ')}`)
+    const masked = JSON.parse(q.body.messages[0].content.split('<alert_data>\n')[1].split('\n</alert_data>')[0])
+    const answer = llmMode === 'bad-then-good' && llmCalls.length === 1 ? { ...llmAnswer(masked), confidence: 150, evidence: [] } : llmAnswer(masked)
+    const content: any[] = [{ type: 'thinking', thinking: '', signature: 'sig' }, { type: 'text', text: JSON.stringify(answer) }]
+    if (llmMode === 'fallback') return r.json(message('claude-opus-4-8', [{ type: 'fallback', from: { model }, to: { model: 'claude-opus-4-8' } }, ...content]))
+    r.json(message(model, content))
   })
   process.env.MASKING_URL = await listen(mask)
-  process.env.OPENROUTER_BASE_URL = await listen(llm)
-  process.env.OPENROUTER_API_KEY = 'test-key'
+  process.env.ANTHROPIC_BASE_URL = await listen(llm)
+  process.env.ANTHROPIC_API_KEY = 'test-key'
   process.env.AI_AGENT_DISABLED = ''
-  process.env.AI_RETRY_SCALE = '0' // no waiting between retries in tests
 })
 afterAll(async () => {
   process.env.AI_AGENT_DISABLED = '1'
@@ -97,22 +105,44 @@ async function newAlert() {
   return { id, cust: c }
 }
 
-describe('disposition agent', () => {
-  it('sends only masked data to the LLM and shows the analyst real values', async () => {
+describe('disposition agent (Claude via the Anthropic API)', () => {
+  it('sends only masked data to Claude, with the schema, effort and refusal fallback, and shows the analyst real values', async () => {
     const { id, cust } = await newAlert()
     const { analysis } = await AI.analyseNow(U('u-aisha'), id)
-    expect(llmCalls).toHaveLength(1) // the mock LLM returns 500 if it ever sees a real value
-    expect(llmCalls[0].response_format.json_schema.strict).toBe(true)
-    expect(llmCalls[0].model).toBe('anthropic/claude-sonnet-5.5')
+    expect(llmCalls).toHaveLength(1) // the mock returns 500 if it ever sees a real value
+    const { body, headers } = llmCalls[0]
+    expect(body.model).toBe('claude-opus-5-5')
+    expect(body.output_config.effort).toBe('medium')
+    expect(body.output_config.format.type).toBe('json_schema')
+    expect(JSON.stringify(body.output_config.format.schema)).not.toMatch(/minimum|maximum/) // not accepted by structured outputs
+    expect(body.fallbacks).toBe('default')
+    expect(String(headers['anthropic-beta'])).toContain('server-side-fallback-2026-07-01')
+    expect(body.thinking).toBeUndefined() // Opus 5.5 always thinks (adaptive); effort sets the depth
+    expect(body.system).toMatch(/fraud/i)
+    expect(String(headers['x-api-key'] ?? headers.authorization)).toContain('test-key') // the key from ANTHROPIC_API_KEY
     expect(analysis!.status).toBe('done')
+    expect(analysis!.model).toBe('claude-opus-5-5')
     expect(analysis!.verdict).toBe('Confirmed Fraud')
     expect(analysis!.result.summary).toContain(cust.name) // unmasked for the analyst
     expect(analysis!.result.draft_rationale).toContain(cust.cif)
     expect(analysis!.result.suggested_sub_classification).toBe('External fraud') // normalised to the form's list
     expect(analysis!.result.evidence.every((e: any) => e.verified)).toBe(true)
-    expect(JSON.stringify(analysis!.masked_input)).not.toContain(cust.name) // audit copy of what the LLM saw
+    expect(analysis!.result.model_note).toBeUndefined()
+    expect(JSON.stringify(analysis!.masked_input)).not.toContain(cust.name) // audit copy of what Claude saw
     expect(JSON.stringify(analysis!.masked_output)).toContain('<NAME_1>')
+    expect(analysis!.usage).toMatchObject({ input_tokens: 1200, output_tokens: 300 })
     expect((await get("SELECT * FROM agent_runs WHERE target_id = ?", id))!.output).toBe('Confirmed Fraud (88%)')
+  })
+
+  it('uses the model and effort set on the Configuration page; an old OpenRouter model id falls back to the default', async () => {
+    const { setConfig } = await import('../src/db.js')
+    const { id } = await newAlert()
+    await setConfig('aiAgent', { enabled: true, autoAnalyse: true, model: 'claude-sonnet-5-5', effort: 'low' })
+    await AI.analyseNow(U('u-aisha'), id)
+    expect([llmCalls[0].body.model, llmCalls[0].body.output_config.effort]).toEqual(['claude-sonnet-5-5', 'low'])
+    await setConfig('aiAgent', { enabled: true, autoAnalyse: true, model: 'anthropic/claude-sonnet-5.5', reasoningEffort: 'medium' })
+    expect(AI.aiState()).toMatchObject({ model: 'claude-opus-5-5', effort: 'medium' })
+    await setConfig('aiAgent', AI.AI_DEFAULTS)
   })
 
   it('downgrades a decisive verdict whose evidence cites records that do not exist', async () => {
@@ -126,56 +156,72 @@ describe('disposition agent', () => {
     expect(analysis!.result.evidence.some((e: any) => e.verified)).toBe(false)
   })
 
-  it('repairs an answer that is not valid JSON with one retry', async () => {
+  it('asks once more when the answer breaks a rule the schema cannot express, echoing the assistant turn unchanged', async () => {
     const { id } = await newAlert()
     llmMode = 'bad-then-good'
     const { analysis } = await AI.analyseNow(U('u-aisha'), id)
     expect(llmCalls).toHaveLength(2)
-    expect(llmCalls[1].messages.at(-1).content).toMatch(/failed validation/)
+    const msgs = llmCalls[1].body.messages
+    expect(msgs.map((m: any) => m.role)).toEqual(['user', 'assistant', 'user'])
+    expect(msgs[1].content[0].type).toBe('thinking') // full content blocks, not just the text
+    expect(msgs[2].content).toMatch(/failed validation.*confidence/s)
     expect(analysis!.status).toBe('done')
   })
 
-  it('falls back to the free model when the OpenRouter account has no credits, and says so', async () => {
-    const { id } = await newAlert()
-    llmMode = 'no-credits'
-    const { analysis } = await AI.analyseNow(U('u-aisha'), id)
-    expect(llmCalls.map((c) => c.model)).toEqual(['anthropic/claude-sonnet-5.5', 'baidu/ernie-5.5-flash-preview:free']) // 402 is not retried
-    expect(llmCalls[1].max_tokens).toBeGreaterThanOrEqual(16000) // room for reasoning + answer
-    expect(analysis!.status).toBe('done')
-    expect(analysis!.model).toBe('baidu/ernie-5.5-flash-preview:free')
-    expect(analysis!.result.model_note).toMatch(/no credits.*402/)
-  })
-
-  it('retries an empty or cut-off answer on the same model', async () => {
+  it('asks once more after an empty or cut-off answer', async () => {
     const { id } = await newAlert()
     llmMode = 'empty-once'
     const { analysis } = await AI.analyseNow(U('u-aisha'), id)
-    expect(llmCalls.map((c) => c.model)).toEqual(['anthropic/claude-sonnet-5.5', 'anthropic/claude-sonnet-5.5'])
+    expect(llmCalls).toHaveLength(2)
     expect(analysis!.status).toBe('done')
-    expect(analysis!.result.model_note).toBeUndefined()
   })
 
-  it('shows a clear error for a rejected API key (no fallback, no retries) and clears an earlier verdict', async () => {
+  it('says so when the API refusal fallback answered', async () => {
+    const { id } = await newAlert()
+    llmMode = 'fallback'
+    const { analysis } = await AI.analyseNow(U('u-aisha'), id)
+    expect(analysis!.status).toBe('done')
+    expect(analysis!.model).toBe('claude-opus-4-8')
+    expect(analysis!.result.model_note).toMatch(/claude-opus-5-5 declined.*claude-opus-4-8/)
+  })
+
+  it('reports a refusal clearly, without retrying', async () => {
+    const { id } = await newAlert()
+    llmMode = 'refusal'
+    const { analysis } = await AI.analyseNow(U('u-aisha'), id)
+    expect(llmCalls).toHaveLength(1)
+    expect([analysis!.status, analysis!.verdict]).toEqual(['llm_error', null])
+    expect(analysis!.error).toMatch(/declined to analyse this alert \(refusal, category cyber\)/)
+  })
+
+  it('shows a clear error for a rejected API key (not retried) and clears an earlier verdict', async () => {
     const { id } = await newAlert()
     expect((await AI.analyseNow(U('u-aisha'), id)).analysis!.verdict).toBe('Confirmed Fraud')
     llmMode = 'bad-key'; llmCalls = []
     const { analysis } = await AI.analyseNow(U('u-aisha'), id)
     expect(llmCalls).toHaveLength(1)
     expect(analysis!.status).toBe('llm_error')
-    expect(analysis!.error).toMatch(/rejected the API key \(401\)/)
+    expect(analysis!.error).toMatch(/rejected the API key \(401\).*ANTHROPIC_API_KEY/)
     expect([analysis!.verdict, analysis!.result]).toEqual([null, null])
   })
 
-  it('reports both models when the main and fallback models are down after retries', async () => {
+  it('passes the API\'s own explanation through for a rejected request (e.g. credit balance too low)', async () => {
     const { id } = await newAlert()
-    llmMode = 'all-down'
+    llmMode = 'low-credit'
     const { analysis } = await AI.analyseNow(U('u-aisha'), id)
-    expect(llmCalls).toHaveLength(6) // 3 attempts each
-    expect(analysis!.status).toBe('llm_error')
-    expect(analysis!.error).toMatch(/error 503 for anthropic\/claude-sonnet-5.5.*fallback model failed too.*ernie/)
+    expect(llmCalls).toHaveLength(1) // 400 is not retried
+    expect(analysis!.error).toMatch(/rejected the request for claude-opus-5-5 \(400\): Your credit balance is too low/)
   })
 
-  it('fails closed: nothing is sent to the LLM when masking is unavailable', async () => {
+  it('lets the SDK retry an overloaded API twice, then reports it', async () => {
+    const { id } = await newAlert()
+    llmMode = 'overloaded'
+    const { analysis } = await AI.analyseNow(U('u-aisha'), id)
+    expect(llmCalls).toHaveLength(3)
+    expect(analysis!.error).toMatch(/Anthropic API error 529 for claude-opus-5-5, still after retries/)
+  })
+
+  it('fails closed: nothing is sent to Claude when masking is unavailable', async () => {
     const { id } = await newAlert()
     maskUp = false
     const { analysis } = await AI.analyseNow(U('u-aisha'), id)
@@ -186,14 +232,15 @@ describe('disposition agent', () => {
 
   it('reports "not configured" without an API key', async () => {
     const { id } = await newAlert()
-    const key = process.env.OPENROUTER_API_KEY
-    delete process.env.OPENROUTER_API_KEY
+    const key = process.env.ANTHROPIC_API_KEY
+    delete process.env.ANTHROPIC_API_KEY
     try {
       const { analysis, state } = await AI.analyseNow(U('u-aisha'), id)
       expect(state.configured).toBe(false)
       expect(analysis!.status).toBe('not_configured')
+      expect(analysis!.error).toMatch(/ANTHROPIC_API_KEY/)
       expect(llmCalls).toHaveLength(0)
-    } finally { process.env.OPENROUTER_API_KEY = key }
+    } finally { process.env.ANTHROPIC_API_KEY = key }
   })
 
   it('pre-analyses new alerts on arrival and shows the verdict in the queue', async () => {

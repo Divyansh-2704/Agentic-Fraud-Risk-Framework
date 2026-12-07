@@ -50,7 +50,7 @@ Work through these questions before deciding:
 
 Reply with the JSON object only, matching the required schema.`
 
-/** JSON schema for OpenRouter structured outputs (strict: every property required, no extras). */
+/** JSON schema for Claude structured outputs (every property required, no extras; numeric bounds are checked in code). */
 export const RESPONSE_SCHEMA = {
   type: 'object',
   additionalProperties: false,

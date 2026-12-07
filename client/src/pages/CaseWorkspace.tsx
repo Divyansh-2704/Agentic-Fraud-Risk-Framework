@@ -56,7 +56,7 @@ function CaseView({ full }: { full: any }) {
   const defaultSec = c.owner === 'FPI_INVESTIGATOR' && reachedFpi && !wb ? 'checklist' : 'details'
   const [sec, setSec] = useState(defaultSec)
   const save = () => act(() => api(`/cases/${c.id}`, { method: 'PUT', body: draft }), 'Saved')
-  const props: S.SecProps = { full, draft, setDraft, editable }
+  const props: S.SecProps = { full, draft, setDraft, editable, dirty, save }
   const canWork = editable
   const groups = [...new Set(sections.map((s) => s.group))]
   const idx = stageIndex(c)
@@ -179,6 +179,8 @@ function ActionRail({ full, dirty, save }: { full: any; dirty: boolean; save: ()
           {c.returned_count > 0 && <><dt>Rework loops</dt><dd style={{ color: 'var(--red)' }}>{c.returned_count}</dd></>}
           {c.routing_note && <><dt>Routing</dt><dd className="small">{c.routing_note}</dd></>}
         </dl>
+        {full.qa?.canAutofill && c.assigned_to === me.id && !c.frozen && <AutofillBox full={full} dirty={dirty} save={save} />}
+        {full.qa?.checks?.length > 0 && <QaPanel checks={full.qa.checks} />}
         {full.canClaim && <button className="btn btn-accent" onClick={() => act(() => api(`/cases/${c.id}/claim`, { method: 'POST' }), 'Case assigned to you')}>Pick up from {ownerLabel(c.owner)} pool</button>}
         {!c.assigned_to && !full.canClaim && full.claimBlockedReason && c.owner !== 'NONE' && /Separation/.test(full.claimBlockedReason) && <div className="alert-box error small">{full.claimBlockedReason}</div>}
         {atMaker && c.assigned_to === me.id && v.missingMandatory.length > 0 && <div className="alert-box warn small"><div><b>Before submitting:</b> {v.missingMandatory.join(', ')}</div></div>}
@@ -209,7 +211,7 @@ function ActionRail({ full, dirty, save }: { full: any; dirty: boolean; save: ()
           onConfirm={async (comment) => { await act(() => api(`/cases/${c.id}/disable`, { method: 'POST', body: { disabled: !c.disabled, comment } }), c.disabled ? 'Case enabled' : 'Case disabled'); setToggleDisable(false) }} />
       )}
       {pending && (
-        <CommentModal title={CASE_ACTION_LABELS[pending]} confirm={CASE_ACTION_LABELS[pending]} tone={TONE[pending] ?? 'primary'} onClose={() => setPending(null)} onConfirm={(cm) => doTransition(pending, cm)}>
+        <CommentModal title={CASE_ACTION_LABELS[pending]} confirm={CASE_ACTION_LABELS[pending]} tone={TONE[pending] ?? 'primary'} initial={full.qa?.drafts?.[pending]} onClose={() => setPending(null)} onConfirm={(cm) => doTransition(pending, cm)}>
           {pending === 'checker_approve' && full.routingPreview && <div className="alert-box info small">{full.routingPreview.explanation}</div>}
           {['rev_approve_close', 'app_approve', 'inv_approve_afs', 'wb_close'].includes(pending) && <div className="alert-box warn small">The final report will be generated and emailed to stakeholders, and the case will be closed and frozen.</div>}
           {pending === 'app_return' && [c.risk_l1, c.risk_l2].includes('Advance Fee Scam') && <div className="alert-box warn small">Advance Fee Scam: a return goes back to the Fraud Ops Maker (FR-CASE-075).</div>}
@@ -217,5 +219,50 @@ function ActionRail({ full, dirty, save }: { full: any; dirty: boolean; save: ()
         </CommentModal>
       )}
     </Card>
+  )
+}
+
+/** Auto-filled values and rows nobody has checked yet (the ones highlighted in the sections). */
+function uncheckedAuto(full: any) {
+  const cur = (path: string) => (path.startsWith('fields.') ? full.case[path.slice(7)] : full.data[path.split('.')[0]]?.[path.split('.')[1]])
+  const fields = Object.entries(full.autofill ?? {}).filter(([k, m]: [string, any]) => !m.checkedAt && String(cur(k) ?? '') === String(m.value ?? '')).length
+  return fields + [...full.transactions, ...full.parties, ...full.activityLog].filter((r: any) => r.autofilled === 1).length
+}
+
+/** "Auto-fill this stage" (rules only): fills what the system already knows; the person then cross-checks. */
+function AutofillBox({ full, dirty, save }: { full: any; dirty: boolean; save: () => Promise<unknown> }) {
+  const act = useAct()
+  const [res, setRes] = useState<any>(null)
+  const n = uncheckedAuto(full)
+  const who = full.qa.stage === 'MAKER' ? 'Fraud Ops Maker' : 'Investigator'
+  const rows = res ? [res.rows.transactions && `${res.rows.transactions} transaction(s)`, res.rows.parties && `${res.rows.parties} part(ies)`, res.rows.diary && `${res.rows.diary} diary draft(s)`].filter(Boolean).join(', ') : ''
+  return (
+    <div className="autofill-box">
+      <button className="btn btn-auto-primary" style={{ justifyContent: 'center' }} onClick={async () => {
+        if (dirty) await save()
+        const r = await act(() => api(`/cases/${full.case.id}/autofill`, { method: 'POST' }), 'Auto-fill done: check the highlighted values')
+        if (r) setRes(r)
+      }}>Auto-fill this stage</button>
+      <div className="small muted">Fills the {who} fields from the alert, customer, transactions and precautionary steps. Values you entered are kept, and no email is sent.</div>
+      {res && <div className="small">Filled {res.filled} field(s){res.kept ? ` · kept ${res.kept} you entered` : ''}{rows ? ` · added ${rows}` : ''}{res.withdrawn ? ` · took back ${res.withdrawn} earlier auto value(s) the rules no longer support` : ''}.{res.manual?.length ? <> Enter manually: {res.manual.join(', ').replace(/\.?$/, '.')}</> : null}</div>}
+      {res?.notes?.map((x: string) => <div key={x} className="alert-box warn small">{x}</div>)}
+      {n > 0 && <div className="auto-legend small"><span className="auto-swatch" />{n} auto-filled value(s) to check: highlighted in the sections. Edit them or click "Mark as checked".</div>}
+    </div>
+  )
+}
+
+/** Checker / Reviewer / Approver / HR-Governance: what to verify before deciding. */
+function QaPanel({ checks }: { checks: { label: string; status: 'ok' | 'warn' | 'info'; detail: string }[] }) {
+  return (
+    <div className="qa">
+      <div className="kpi-label">Checks before you decide</div>
+      {checks.map((x) => (
+        <div key={x.label} className={`qa-row qa-${x.status}`}>
+          <span className="qa-ico">{x.status === 'ok' ? '✓' : x.status === 'warn' ? '!' : 'i'}</span>
+          <div><b>{x.label}</b><div className="small muted">{x.detail}</div></div>
+        </div>
+      ))}
+      <div className="small muted">Your action dialog opens with a drafted comment built from these checks.</div>
+    </div>
   )
 }

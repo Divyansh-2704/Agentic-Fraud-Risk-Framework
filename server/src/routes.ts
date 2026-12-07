@@ -6,6 +6,7 @@ import { all, get, getConfig, initDb, loadFile, refreshCache, setConfig } from '
 import * as A from './services/alerts.js'
 import * as AI from './services/ai.js'
 import { rebalance } from './services/allocation.js'
+import { autofillCase, markChecked } from './services/autofill.js'
 import * as C from './services/cases.js'
 import { getUser, hasRole, HttpError, listUsers, forbidden, bad, notFound, canSeeCase, emailVisibleTo } from './services/common.js'
 import { dashboard, processCounts } from './services/dashboard.js'
@@ -23,7 +24,7 @@ const h = (fn: H) => async (req: Request, res: Response, next: NextFunction) => 
   } catch (e) { next(e) }
 }
 
-const CONFIG_KEYS = ['routingRules', 'afsThresholdAed', 'slaMinutes', 'caseSlaDays', 'maxReschedules', 'rescheduleHours', 'historyAlerts', 'txnMonths', 'eddAlertDays', 'archiveDays', 'reminderDays', 'autoAllocate', 'scenarios', 'precautionMapping', 'checklistByCategory', 'reportableByCategory', 'holidays', 'aiAgent']
+const CONFIG_KEYS = ['routingRules', 'afsThresholdAed', 'slaMinutes', 'caseSlaDays', 'maxReschedules', 'rescheduleHours', 'historyAlerts', 'txnMonths', 'eddAlertDays', 'archiveDays', 'reminderDays', 'autoAllocate', 'scenarios', 'precautionMapping', 'checklistByCategory', 'reportableByCategory', 'holidays', 'aiAgent', 'autofill']
 
 export function createApp() {
   const app = express()
@@ -120,6 +121,9 @@ export function createApp() {
   app.get('/api/cases/:id', h((req) => C.getCaseFull(req.user, req.params.id)))
   app.put('/api/cases/:id', h((req) => C.saveCase(req.user, req.params.id, req.body)))
   app.delete('/api/cases/:id', h((req) => C.deleteDraft(req.user, req.params.id)))
+  // Rules-based auto-fill of the current stage, and "Mark as checked" for auto-filled values / rows.
+  app.post('/api/cases/:id/autofill', h((req) => autofillCase(req.user, req.params.id)))
+  app.post('/api/cases/:id/autofill/check', h((req) => markChecked(req.user, req.params.id, { paths: req.body?.paths ?? [], rows: req.body?.rows ?? [] })))
   app.post('/api/cases/:id/claim', h((req) => C.claimCase(req.user, req.params.id, req.body?.toUserId)))
   app.post('/api/cases/:id/transition', h((req) => C.transitionCase(req.user, req.params.id, req.body.action, String(req.body.comment ?? ''))))
   app.post('/api/cases/:id/disable', h((req) => C.setDisabled(req.user, req.params.id, !!req.body.disabled, req.body.comment)))

@@ -84,7 +84,7 @@ function DispositionCard() {
       <ol className="small" style={{ margin: '0 0 10px', paddingLeft: 18, lineHeight: 1.7 }}>
         <li>A new alert arrives: the agent collects the alert, customer profile, 90 days of transactions, history, linked alerts and rule precision.</li>
         <li>The <b>Presidio masking service</b> replaces every name, CIF, IBAN, Emirates ID, passport, card, device and transaction ID with a placeholder such as &lt;PERSON_1&gt;. If masking fails, nothing is sent.</li>
-        <li>The masked JSON goes to the LLM through <b>OpenRouter</b> ({st.data?.state.model ?? '…'}), which returns a verdict (Confirmed Fraud, False Positive or Inconclusive), a confidence and evidence citing record IDs.</li>
+        <li>The masked JSON goes to <b>Claude</b> through the Anthropic API ({st.data?.state.model ?? '…'}), which returns a verdict (Confirmed Fraud, False Positive or Inconclusive), a confidence and evidence citing record IDs.</li>
         <li>The answer is checked: strict format, every cited record must exist, and a verdict without verified evidence is downgraded to Inconclusive. Placeholders are swapped back to real values for the analyst only.</li>
       </ol>
       {st.data && (
