@@ -4,7 +4,8 @@ import { Link, useNavigate, useParams } from 'react-router-dom'
 import { CASE_ACTION_LABELS, type CaseAction } from '../../../shared/src/index'
 import { api, download, getUserId, useAct, useApi } from '../api'
 import { AiAssist } from '../components/AiAssist'
-import { hasRole, useMe } from '../components/Layout'
+import { hasRole, useMe, useStored } from '../components/Layout'
+import { SectionNav } from '../components/SectionNav'
 import { Badge, Card, CommentModal, ConfirmModal, ErrorBox, Field, fmtAed, fmtDateTime, fmtDur, Loading, PriorityBadge, Select, StatusBadge, useToast } from '../components/ui'
 import { ownerLabel } from './CaseList'
 import * as S from './caseSections'
@@ -55,10 +56,10 @@ function CaseView({ full }: { full: any }) {
     ]
   const defaultSec = c.owner === 'FPI_INVESTIGATOR' && reachedFpi && !wb ? 'checklist' : 'details'
   const [sec, setSec] = useState(defaultSec)
+  const [navCollapsed, setNavCollapsed] = useStored<boolean>('ws.sections.collapsed', false)
   const save = () => act(() => api(`/cases/${c.id}`, { method: 'PUT', body: draft }), 'Saved')
   const props: S.SecProps = { full, draft, setDraft, editable, dirty, save }
   const canWork = editable
-  const groups = [...new Set(sections.map((s) => s.group))]
   const idx = stageIndex(c)
 
   return (
@@ -83,15 +84,8 @@ function CaseView({ full }: { full: any }) {
         </div>
       )}
       {c.status === 'Return for re-work' && <div className="alert-box error" style={{ marginBottom: 12 }}>Returned for rework to the {ownerLabel(c.owner)}. See the latest comment in the audit trail: “{full.audit.find((a: any) => /return/i.test(a.action))?.comment}”</div>}
-      <div className="ws">
-        <nav className="sidepanel card card-pad" aria-label="Case sections">
-          {groups.map((g) => (
-            <div key={g}>
-              <div className="kpi-label" style={{ margin: '8px 12px 4px' }}>{g}</div>
-              {sections.filter((s) => s.group === g).map((s) => <button key={s.id} className={`sp ${sec === s.id ? 'on' : ''}`} onClick={() => setSec(s.id)}><span>{s.label}</span>{s.badge ? <span className="badge badge-outline">{s.badge}</span> : null}</button>)}
-            </div>
-          ))}
-        </nav>
+      <div className={`ws${navCollapsed ? ' sp-collapsed' : ''}`}>
+        <SectionNav label="Case sections" sections={sections} active={sec} onSelect={setSec} collapsed={navCollapsed} onToggle={() => setNavCollapsed(!navCollapsed)} />
         <div className="stack">
           {dirty && editable && (
             <div className="alert-box warn" style={{ position: 'sticky', top: 66, zIndex: 5, justifyContent: 'space-between', alignItems: 'center' }}>

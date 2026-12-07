@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from 'node:async_hooks'
 import type { Role, User } from '../../../shared/src/index.js'
 import { cachedUserRows, insert, json, nowIso, type Row } from '../db.js'
 
@@ -61,8 +62,12 @@ export function canSeeCase(u: User, c: Row) {
 }
 
 // ---------- Simulated Outlook (all system emails land here) ----------
+/** The user whose API request is running, so system emails can record who triggered them (Employee activity). */
+const actorStore = new AsyncLocalStorage<string>()
+export const runAsActor = <T>(userId: string, fn: () => T): T => actorStore.run(userId, fn)
+
 export async function sendEmail(e: { to: string; cc?: string; subject: string; body: string; relatedType?: string; relatedId?: string; template?: string }) {
-  await insert('outbox', { ts: nowIso(), to_addr: e.to, cc: e.cc ?? '', subject: e.subject, body: e.body, related_type: e.relatedType ?? null, related_id: e.relatedId ?? null, template: e.template ?? null })
+  await insert('outbox', { ts: nowIso(), to_addr: e.to, cc: e.cc ?? '', subject: e.subject, body: e.body, related_type: e.relatedType ?? null, related_id: e.relatedId ?? null, template: e.template ?? null, sent_by: actorStore.getStore() ?? null })
 }
 
 /** Simple fuzzy match (FR-LP-008/009): substring, or every query token within edit distance 1-2 of some word. */

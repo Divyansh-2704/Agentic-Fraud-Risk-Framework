@@ -1,6 +1,6 @@
 // One regression check per issue in the UAT issues log (test-reports/UAT-Issues-Log.xlsx), run through the UI.
 import { expect, test } from '@playwright/test'
-import { actWithComment, apiAs, btn, expectHeaderStatus, main, openAs, resetData, saveDraft, section, toast } from './helpers'
+import { actWithComment, alertSection, apiAs, btn, expectHeaderStatus, main, openAs, resetData, saveDraft, section, toast } from './helpers'
 
 test.beforeAll(async ({ request }) => { await resetData(request) })
 
@@ -17,6 +17,7 @@ test('#1 the API runs on a shared, persistent database and reports it', async ({
 
 test('#2 TC-A01 the raw DSP payload pop-up closes with Escape', async ({ page }) => {
   await openAs(page, 'u-aisha', '/alerts/ALT-TC-A01')
+  await alertSection(page, 'Alert record')
   await main(page).getByRole('button', { name: 'Raw DSP payload' }).click()
   await expect(page.locator('.modal')).toBeVisible()
   await page.keyboard.press('Escape')

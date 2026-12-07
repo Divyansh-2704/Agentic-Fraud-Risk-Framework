@@ -49,3 +49,8 @@ export async function saveDraft(page: Page) {
 export async function expectHeaderStatus(page: Page, status: string) {
   await expect(main(page).locator('.page-head h1')).toContainText(status)
 }
+
+/** Select an alert section (tab) in the alert page's left side panel. */
+export async function alertSection(page: Page, name: string) {
+  await page.getByRole('navigation', { name: 'Alert sections' }).getByRole('button', { name: new RegExp(`^${name}`) }).click()
+}

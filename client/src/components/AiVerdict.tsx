@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useState, type ReactNode } from 'react'
 import { Link } from 'react-router-dom'
 import { api, useAct, useApi } from '../api'
 import { Badge, Card, fmtDateTime, Modal, Tabs } from './ui'
@@ -104,13 +104,13 @@ function List({ title, items }: { title: string; items: string[] }) {
 }
 
 /** Full card in the main column: evidence with sources, flags, gaps, draft rationale and the audit view. */
-export function AiVerdictCard({ alertId }: { alertId: string }) {
+export function AiVerdictCard({ alertId, fallback = null }: { alertId: string; fallback?: ReactNode }) {
   const q = useAnalysis(alertId)
   const [audit, setAudit] = useState(false)
   const [tab, setTab] = useState('in')
   const [copied, setCopied] = useState(false)
   const a = q.data?.analysis
-  if (!a || a.status !== 'done') return null
+  if (!a || a.status !== 'done') return <>{fallback}</>
   const r = a.result
   const masked = Object.entries(a.mask_stats ?? {}).filter(([k]) => k !== 'engine').reduce((s, [, v]) => s + Number(v), 0)
   return (
