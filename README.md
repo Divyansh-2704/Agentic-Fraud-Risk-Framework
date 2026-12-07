@@ -185,7 +185,7 @@ The seed drives every case through the **same services the API uses**, so the au
 
 - **Sidebar.** The button next to the logo collapses the sidebar to a strip of icons (hover for the name). Each group heading (Overview, Stage A, Stage B, Insight, AI agents, Admin, Appendix) folds open or closed. The browser remembers both choices.
 - **Appendix.** Reference pages: **Process map** and **Who does what** (the roles and what each one can do).
-- **Alert and case pages.** The left list opens one section at a time (AI recommendation, Alert record, Customer, Transactions, ...). The **Actions** panel stays on the right on every section. The **Sections** button hides the list; switching sections keeps unsaved edits.
+- **Alert and case pages.** The left list opens one section at a time (AI recommendation, Alert record, Customer, Transactions, ...). The **Actions** panel stays on the right on every section. The **Sections** button hides the list; switching sections keeps unsaved edits. Group headings (Assessment, Customer, Work, Record on alerts; Fraud Ops, Investigation, Record on cases) are amber labels with a divider line, so they never look like a clickable section. A heading folds or opens its group and shows its item count when folded. The open section always stays listed. The browser remembers folded groups.
 - **Pre-populated emails** on the alert page are bordered amber buttons, so they stand out from the other actions.
 
 ## Employee activity (super user)

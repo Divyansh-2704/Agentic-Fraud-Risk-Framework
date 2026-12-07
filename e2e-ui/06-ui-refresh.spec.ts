@@ -70,6 +70,20 @@ test('alert page: each section opens on its own, actions stay visible, list coll
   await expect(main(page).locator('#txns')).toBeVisible() // the open section stays
   await nav.getByRole('button', { name: 'Show sections' }).click()
   await expect(nav.getByRole('button', { name: /^Customer/ })).toBeVisible()
+
+  // Group headings are labels with a divider; they fold their group, but never hide the open section.
+  const customerGroup = nav.getByRole('button', { name: 'Group: Customer' })
+  await expect(customerGroup).toHaveAttribute('aria-expanded', 'true')
+  await alertSection(page, 'Customer')
+  await customerGroup.click()
+  await expect(customerGroup).toHaveAttribute('aria-expanded', 'false')
+  await expect(nav.getByRole('button', { name: /^Previous alerts/ })).toHaveCount(0)
+  await expect(nav.getByRole('button', { name: /^Customer/ })).toBeVisible() // the open section stays listed
+  await expect(customer).toBeVisible()
+  await page.reload()
+  await expect(nav.getByRole('button', { name: 'Group: Customer' })).toHaveAttribute('aria-expanded', 'false')
+  await nav.getByRole('button', { name: 'Group: Customer' }).click()
+  await expect(nav.getByRole('button', { name: /^Previous alerts/ })).toBeVisible()
 })
 
 test('pre-populated email buttons are bordered and stand out', async ({ page, request }) => {
