@@ -8,7 +8,8 @@ import * as AI from './services/ai.js'
 import { rebalance } from './services/allocation.js'
 import { autofillCase, markChecked } from './services/autofill.js'
 import * as C from './services/cases.js'
-import { getUser, hasRole, HttpError, listUsers, forbidden, bad, notFound, canSeeCase, emailVisibleTo } from './services/common.js'
+import { getUser, hasRole, HttpError, listUsers, forbidden, bad, notFound, canSeeCase, emailVisibleTo, runAsActor } from './services/common.js'
+import * as ACT from './services/activity.js'
 import { dashboard, processCounts } from './services/dashboard.js'
 import { buildCaseReport } from './services/report.js'
 import { scenarioRecordIds } from '../../shared/src/scenarios.js'
@@ -42,7 +43,7 @@ export function createApp() {
     const u = getUser(String(req.header('x-user') ?? ''))
     if (!u) return next(new HttpError(401, 'Choose a user (X-User header).'))
     req.user = u
-    next()
+    runAsActor(u.id, () => next())
   })
 
   app.get('/api/me', h((req) => req.user))
@@ -186,6 +187,13 @@ export function createApp() {
       ...alerts.map((a: any) => ({ kind: 'Alert', id: a.id, label: `${a.id} · ${a.customer_name}`, sub: a.status, rank: exact(a.id) })),
     ].sort((x, y) => x.rank - y.rank).slice(0, 8).map(({ rank: _r, ...rest }) => rest)
   }))
+  // ---------- Employee activity (super user only) ----------
+  app.get('/api/admin/employees', h((req) => ACT.listEmployees(req.user)))
+  app.get('/api/admin/employees/:id/records', h((req) => ACT.employeeRecords(req.user, req.params.id)))
+  app.get('/api/admin/employees/:id/timeline', h((req) => ACT.employeeTimeline(req.user, req.params.id, { from: req.query.from as string, to: req.query.to as string, kind: req.query.kind as string })))
+  app.get('/api/admin/employees/:id/emails', h((req) => ACT.employeeEmails(req.user, req.params.id)))
+  app.get('/api/admin/employees/:id/export', h((req) => ACT.employeeExport(req.user, req.params.id)))
+  app.get('/api/admin/trail/:kind/:id', h((req) => ACT.recordTrail(req.user, req.params.kind, req.params.id)))
   app.get('/api/dashboard', h((req) => dashboard(req.user, req.query as any)))
   app.get('/api/process-counts', h((req) => processCounts(req.user)))
 

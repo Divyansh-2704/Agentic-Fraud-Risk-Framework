@@ -3,11 +3,24 @@ import { createContext, useContext, useEffect, useState, type ReactNode } from '
 import { Link, NavLink, useNavigate } from 'react-router-dom'
 import { ROLES, type User } from '../../../shared/src/index'
 import { api, getUserId, setUserId, useApi } from '../api'
+import { Icon, type IconName } from './icons'
 import { initials } from './ui'
 
 const MeCtx = createContext<User | null>(null)
 export const useMe = () => useContext(MeCtx)!
 export const hasRole = (u: User | null, ...r: string[]) => !!u && r.some((x) => u.roles.includes(x as any))
+
+type NavItem = [to: string, label: string, icon: IconName, count?: number]
+type NavGroup = { id: string; label: string; items: NavItem[] }
+
+/** useState that is remembered in this browser (localStorage). */
+export function useStored<T>(key: string, initial: T): [T, (v: T) => void] {
+  const [v, setV] = useState<T>(() => {
+    try { const s = localStorage.getItem(key); return s === null ? initial : (JSON.parse(s) as T) } catch { return initial }
+  })
+  const set = (x: T) => { setV(x); try { localStorage.setItem(key, JSON.stringify(x)) } catch { /* storage off */ } }
+  return [v, set]
+}
 
 export function Layout({ children }: { children: ReactNode }) {
   const users = useApi<User[]>('/users')
@@ -17,41 +30,58 @@ export function Layout({ children }: { children: ReactNode }) {
   const nav = useNavigate()
   const c = counts.data ?? {}
   const switchUser = (id: string) => { setUserId(id); qc.clear(); nav('/') }
-  const link = (to: string, label: string, count?: number) => (
-    <NavLink to={to} end={to === '/'} className={({ isActive }) => (isActive ? 'active' : '')}>
-      <span>{label}</span>{count ? <span className="nav-count">{count}</span> : null}
-    </NavLink>
-  )
+  const [collapsed, setCollapsed] = useStored<boolean>('nav.collapsed', false)
+  const [folded, setFolded] = useStored<string[]>('nav.folded', [])
+  const isSuper = hasRole(me.data ?? null, 'SUPER_USER')
+  const groups: NavGroup[] = [
+    { id: 'overview', label: 'Overview', items: [['/', 'Home', 'home'], ['/scenarios', 'Test scenarios', 'flask']] },
+    { id: 'stageA', label: 'Stage A · Alerts (FAMS)', items: [['/alerts', 'Alert queue', 'bell', c.queue], ['/prevention', 'Prevention desk', 'shield']] },
+    { id: 'stageB', label: 'Stage B · Cases (FCMS)', items: [
+      ['/cases', 'Fraud cases', 'folder', (c.maker ?? 0) + (c.checker ?? 0) + (c.investigator ?? 0) + (c.reviewer ?? 0) + (c.approver ?? 0)],
+      ['/whistleblower', 'Whistleblower', 'megaphone', c.whistleblower], ['/post-closure', 'Post-closure', 'check', c.postTasks]] },
+    { id: 'insight', label: 'Insight', items: [['/dashboards', 'Reports & dashboards', 'chart'], ['/calendar', 'Calendar', 'calendar']] },
+    { id: 'ai', label: 'AI agents', items: [['/agents', 'Agent hub', 'cpu']] },
+    { id: 'admin', label: 'Admin', items: [...(isSuper ? [['/admin/activity', 'Employee activity', 'activity'] as NavItem] : []), ['/outbox', 'Email outbox', 'mail'], ['/config', 'Configuration', 'gear']] },
+    { id: 'appendix', label: 'Appendix', items: [['/process', 'Process map', 'map'], ['/who-does-what', 'Who does what', 'users']] },
+  ]
+  const toggleGroup = (id: string) => setFolded(folded.includes(id) ? folded.filter((g) => g !== id) : [...folded, id])
   return (
     <MeCtx.Provider value={me.data ?? null}>
-      <div className="shell">
+      <div className={`shell${collapsed ? ' nav-collapsed' : ''}`}>
         <aside className="sidebar">
-          <Link to="/" className="brand">
-            <img className="brand-logo" src="/auronova-logo.png" alt="Auronova Consulting" />
-            <div><div className="brand-title">Agentic Fraud Risk Framework</div><div className="brand-sub">FAMS + FCMS</div></div>
-          </Link>
-          <nav className="nav">
-            <div className="nav-group">Overview</div>
-            {link('/', 'Home')}
-            {link('/process', 'Process map')}
-            {link('/scenarios', 'Test scenarios')}
-            <div className="nav-group">Stage A · Alerts (FAMS)</div>
-            {link('/alerts', 'Alert queue', c.queue)}
-            {link('/prevention', 'Prevention desk')}
-            <div className="nav-group">Stage B · Cases (FCMS)</div>
-            {link('/cases', 'Fraud cases', (c.maker ?? 0) + (c.checker ?? 0) + (c.investigator ?? 0) + (c.reviewer ?? 0) + (c.approver ?? 0))}
-            {link('/whistleblower', 'Whistleblower', c.whistleblower)}
-            {link('/post-closure', 'Post-closure', c.postTasks)}
-            <div className="nav-group">Insight</div>
-            {link('/dashboards', 'Reports & dashboards')}
-            {link('/calendar', 'Calendar')}
-            <div className="nav-group">AI agents</div>
-            {link('/agents', 'Agent hub')}
-            <div className="nav-group">Admin</div>
-            {link('/outbox', 'Email outbox')}
-            {link('/config', 'Configuration')}
+          <div className="brand-row">
+            {!collapsed && (
+              <Link to="/" className="brand">
+                <img className="brand-logo" src="/auronova-logo.png" alt="Auronova Consulting" />
+                <div><div className="brand-title">Agentic Fraud Risk Framework</div><div className="brand-sub">FAMS + FCMS</div></div>
+              </Link>
+            )}
+            <button type="button" className="nav-toggle" onClick={() => setCollapsed(!collapsed)} aria-expanded={!collapsed} aria-label={collapsed ? 'Expand sidebar' : 'Collapse sidebar'} title={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}>
+              <Icon name={collapsed ? 'expand' : 'collapse'} size={20} />
+            </button>
+          </div>
+          <nav className="nav" aria-label="Main">
+            {groups.map((g) => {
+              const open = collapsed || !folded.includes(g.id)
+              return (
+                <div key={g.id} className="nav-section">
+                  {collapsed ? <div className="nav-sep" /> : (
+                    <button type="button" className="nav-group" aria-expanded={open} onClick={() => toggleGroup(g.id)}>
+                      <span>{g.label}</span><span className={`nav-chev${open ? ' open' : ''}`}><Icon name="chevron" size={14} /></span>
+                    </button>
+                  )}
+                  {open && g.items.map(([to, label, icon, count]) => (
+                    <NavLink key={to} to={to} end={to === '/'} title={collapsed ? label : undefined} aria-label={collapsed ? label : undefined} className={({ isActive }) => (isActive ? 'active' : '')}>
+                      <Icon name={icon} />
+                      {!collapsed && <span className="nav-label">{label}</span>}
+                      {count ? <span className="nav-count">{count}</span> : null}
+                    </NavLink>
+                  ))}
+                </div>
+              )
+            })}
           </nav>
-          <div className="sidebar-foot"><b>Auronova Consulting</b> · prototype<br />Synthetic data only</div>
+          {!collapsed && <div className="sidebar-foot"><b>Auronova Consulting</b> · prototype<br />Synthetic data only</div>}
         </aside>
         <div className="main">
           <header className="topbar">

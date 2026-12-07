@@ -4,13 +4,18 @@ import { ALERT_SUBCLASS, PRECAUTION_CATALOGUE, PREVENTION_DECISIONS } from '../.
 import { api, useAct, useApi } from '../api'
 import { AiVerdictCard, AiVerdictRail } from '../components/AiVerdict'
 import { EvidenceUpload } from '../components/Evidence'
-import { hasRole, useMe } from '../components/Layout'
+import { hasRole, useMe, useStored } from '../components/Layout'
+import { SectionNav } from '../components/SectionNav'
 import { Badge, Card, CommentModal, DataTable, ErrorBox, Field, fmtAed, fmtDate, fmtDateTime, fmtDur, Loading, Modal, PreventionChip, PriorityBadge, Select, StatusBadge } from '../components/ui'
+
+const ALERT_SECTIONS = ['ai', 'alert', 'customer', 'history', 'txns', 'accounts', 'steps', 'notes', 'evidence', 'activity']
 
 export function AlertWorkspace() {
   const { id } = useParams()
   const ws = useApi<any>(`/alerts/${id}`)
   const meta = useApi<any>('/meta')
+  const [sec, setSec] = useState(() => (ALERT_SECTIONS.includes(window.location.hash.slice(1)) ? window.location.hash.slice(1) : 'ai'))
+  const [navCollapsed, setNavCollapsed] = useStored<boolean>('ws.sections.collapsed', false)
   if (ws.isLoading) return <Loading />
   if (ws.error) return <ErrorBox error={ws.error} />
   const d = ws.data
@@ -29,52 +34,69 @@ export function AlertWorkspace() {
           {a.overdue && <Badge tone="red">Overdue by {fmtDur(a.overdue_ms)}</Badge>}
         </div>
       </div>
-      <div className="ws">
-        <nav className="sidepanel card card-pad" aria-label="Alert sections">
-          {[['ai', 'AI recommendation'], ['alert', 'Alert record'], ['customer', 'Customer'], ['history', `Last ${d.history.length} alerts`], ['txns', 'Transactions (3 months)'], ['accounts', 'Other accounts'], ['steps', 'Precautionary steps'], ['notes', 'Notes & references'], ['evidence', 'Evidence'], ['activity', 'Activity & emails']].map(([k, l]) => <a key={k} href={`#${k}`}>{l}</a>)}
-        </nav>
+      <div className={`ws${navCollapsed ? ' sp-collapsed' : ''}`}>
+        <SectionNav label="Alert sections" active={sec} onSelect={setSec} collapsed={navCollapsed} onToggle={() => setNavCollapsed(!navCollapsed)} sections={[
+          { id: 'ai', label: 'AI recommendation', group: 'Assessment' }, { id: 'alert', label: 'Alert record', group: 'Assessment' },
+          { id: 'customer', label: 'Customer', group: 'Customer' }, { id: 'history', label: 'Previous alerts', group: 'Customer', badge: d.history.length || undefined },
+          { id: 'txns', label: 'Transactions (3 months)', group: 'Customer', badge: d.transactions.length || undefined }, { id: 'accounts', label: 'Other accounts', group: 'Customer', badge: d.otherAccounts.length || undefined },
+          { id: 'steps', label: 'Precautionary steps', group: 'Work' }, { id: 'notes', label: 'Notes & references', group: 'Work' },
+          { id: 'evidence', label: 'Evidence', group: 'Work', badge: d.evidence.length || undefined }, { id: 'activity', label: 'Activity & emails', group: 'Record', badge: d.events.length || undefined },
+        ]} />
         <div className="stack">
           {a.dq_exceptions.length > 0 && <div className="alert-box warn"><b>Data quality exception:</b> missing {a.dq_exceptions.join(', ')} (FR-ALT-03)</div>}
           {d.sameCustomerOpen.length > 0 && <div className="alert-box info">{d.sameCustomerOpen.length} other open alert(s) for this customer: {d.sameCustomerOpen.map((x: any) => <Link key={x.id} to={`/alerts/${x.id}`} className="mono" style={{ marginRight: 8 }}>{x.id}</Link>)}. You can decide them together (FR-ALT-011).</div>}
-          <AiVerdictCard alertId={a.id} />
-          <AlertRecord d={d} />
-          <Card title="Customer" id="customer">
-            {d.customer ? (
-              <dl className="kv">
-                <dt>Name</dt><dd>{d.customer.name}</dd><dt>CIF</dt><dd className="mono">{d.customer.cif}</dd><dt>Entity</dt><dd>{d.customer.entity}</dd>
-                <dt>Segment</dt><dd>{d.customer.segment}</dd><dt>RM</dt><dd>{d.customer.rm ?? '–'}</dd><dt>National ID</dt><dd className="mono">{d.customer.eid}</dd>
-                <dt>Passport</dt><dd className="mono">{d.customer.passport}</dd><dt>Trade licence</dt><dd>{d.customer.tl ?? '–'}</dd><dt>Nationality</dt><dd>{d.customer.nationality}</dd>
-                <dt>Linked CIFs</dt><dd>{d.customer.linked_cifs.length ? d.customer.linked_cifs.join(', ') : 'None'}</dd>
-              </dl>
-            ) : <div className="muted">Customer not found in Feature Store.</div>}
-          </Card>
-          <Card title={`Last ${d.history.length} alerts for this customer`} id="history" pad={false}>
-            <DataTable rows={d.history} onRow={(x) => window.location.assign(`/alerts/${x.id}`)} cols={[
-              { key: 'id', label: 'Alert', render: (x) => <span className="mono">{x.id}</span> }, { key: 'rule_name', label: 'Rule' }, { key: 'created_at', label: 'Date', render: (x) => fmtDate(x.created_at) },
-              { key: 'status', label: 'Status', render: (x) => <StatusBadge s={x.status} /> }, { key: 'decision', label: 'Decision', render: (x) => x.decision ? `${x.decision} / ${x.sub_class}` : '–' }]} empty="No previous alerts." />
-          </Card>
-          <Card title="Transactions: last 3 months (Feature Store)" id="txns" pad={false}>
-            <DataTable rows={d.transactions} maxHeight={420} exportName={`${a.id}-transactions`} rowClass={(t) => (t.id === a.txn_ref ? 'sel' : '')} cols={[
-              { key: 'id', label: 'Transaction ID', render: (t) => <span className="mono small">{t.id}</span> }, { key: 'date', label: 'Date', render: (t) => fmtDateTime(t.date) },
-              { key: 'type', label: 'Type' }, { key: 'balance', label: 'Balance', render: (t) => fmtAed(t.balance) },
-              { key: 'amount', label: 'Amount', render: (t) => <b style={{ color: t.amount < 0 ? 'var(--navy-900)' : 'var(--ok)' }}>{t.currency} {t.amount.toLocaleString()}</b> },
-              { key: 'account', label: 'Account / IBAN', render: (t) => <span className="mono small">{t.account}</span> }, { key: 'counterparty', label: 'Counterparty' }]} />
-          </Card>
-          <Card title="Other accounts of the customer (CIF / linked CIFs)" id="accounts" pad={false}>
-            <DataTable rows={d.otherAccounts.map((o: any) => ({ ...o, id: o.account }))} cols={[{ key: 'cif', label: 'CIF' }, { key: 'name', label: 'Name' }, { key: 'account', label: 'Account', render: (o) => <span className="mono">{o.account}</span> }, { key: 'entity', label: 'Entity' }]} />
-          </Card>
-          <Precautions d={d} />
-          <NotesCard d={d} />
-          <Card title="Evidence" id="evidence">
-            <EvidenceList items={d.evidence} />
-            {a.status !== 'Closed' && a.assigned_to && <EvidenceUpload path={`/alerts/${a.id}/evidence`} />}
-          </Card>
-          <Card title="Activity log & system emails" id="activity">
-            <ul className="timeline">
-              {d.events.map((e: any) => <li key={e.id} className={e.to_status === 'Closed' ? 'close' : ''}><div><b>{e.action}</b> {e.to_status && e.from_status !== e.to_status && <StatusBadge s={e.to_status} />}</div><div className="t-when">{fmtDateTime(e.ts)} · {e.actor_name}</div>{e.comment && <div className="small" style={{ whiteSpace: 'pre-wrap' }}>{e.comment}</div>}</li>)}
-            </ul>
-            {d.emails.length > 0 && <><div className="hr" /><h3>Emails ({d.emails.length})</h3>{d.emails.map((m: any) => <div key={m.id} className="small" style={{ marginTop: 6 }}><b>{m.subject}</b> · to {m.to_addr} · {fmtDateTime(m.ts)}</div>)}</>}
-          </Card>
+          {/* One section at a time; inactive ones stay mounted (hidden) so unsaved edits survive a tab switch. */}
+          <div hidden={sec !== 'ai'}><AiVerdictCard alertId={a.id} fallback={<Card title="AI recommendation" id="ai"><div className="muted">No AI recommendation for this alert yet. The AI panel on the right shows its status and lets you run the analysis.</div></Card>} /></div>
+          <div hidden={sec !== 'alert'}><AlertRecord d={d} /></div>
+          <div hidden={sec !== 'customer'}>
+            <Card title="Customer" id="customer">
+              {d.customer ? (
+                <dl className="kv">
+                  <dt>Name</dt><dd>{d.customer.name}</dd><dt>CIF</dt><dd className="mono">{d.customer.cif}</dd><dt>Entity</dt><dd>{d.customer.entity}</dd>
+                  <dt>Segment</dt><dd>{d.customer.segment}</dd><dt>RM</dt><dd>{d.customer.rm ?? '–'}</dd><dt>National ID</dt><dd className="mono">{d.customer.eid}</dd>
+                  <dt>Passport</dt><dd className="mono">{d.customer.passport}</dd><dt>Trade licence</dt><dd>{d.customer.tl ?? '–'}</dd><dt>Nationality</dt><dd>{d.customer.nationality}</dd>
+                  <dt>Linked CIFs</dt><dd>{d.customer.linked_cifs.length ? d.customer.linked_cifs.join(', ') : 'None'}</dd>
+                </dl>
+              ) : <div className="muted">Customer not found in Feature Store.</div>}
+            </Card>
+          </div>
+          <div hidden={sec !== 'history'}>
+            <Card title={`Last ${d.history.length} alerts for this customer`} id="history" pad={false}>
+              <DataTable rows={d.history} onRow={(x) => window.location.assign(`/alerts/${x.id}`)} cols={[
+                { key: 'id', label: 'Alert', render: (x) => <span className="mono">{x.id}</span> }, { key: 'rule_name', label: 'Rule' }, { key: 'created_at', label: 'Date', render: (x) => fmtDate(x.created_at) },
+                { key: 'status', label: 'Status', render: (x) => <StatusBadge s={x.status} /> }, { key: 'decision', label: 'Decision', render: (x) => x.decision ? `${x.decision} / ${x.sub_class}` : '–' }]} empty="No previous alerts." />
+            </Card>
+          </div>
+          <div hidden={sec !== 'txns'}>
+            <Card title="Transactions: last 3 months (Feature Store)" id="txns" pad={false}>
+              <DataTable rows={d.transactions} maxHeight={560} exportName={`${a.id}-transactions`} rowClass={(t) => (t.id === a.txn_ref ? 'sel' : '')} cols={[
+                { key: 'id', label: 'Transaction ID', render: (t) => <span className="mono small">{t.id}</span> }, { key: 'date', label: 'Date', render: (t) => fmtDateTime(t.date) },
+                { key: 'type', label: 'Type' }, { key: 'balance', label: 'Balance', render: (t) => fmtAed(t.balance) },
+                { key: 'amount', label: 'Amount', render: (t) => <b style={{ color: t.amount < 0 ? 'var(--navy-900)' : 'var(--ok)' }}>{t.currency} {t.amount.toLocaleString()}</b> },
+                { key: 'account', label: 'Account / IBAN', render: (t) => <span className="mono small">{t.account}</span> }, { key: 'counterparty', label: 'Counterparty' }]} />
+            </Card>
+          </div>
+          <div hidden={sec !== 'accounts'}>
+            <Card title="Other accounts of the customer (CIF / linked CIFs)" id="accounts" pad={false}>
+              <DataTable rows={d.otherAccounts.map((o: any) => ({ ...o, id: o.account }))} cols={[{ key: 'cif', label: 'CIF' }, { key: 'name', label: 'Name' }, { key: 'account', label: 'Account', render: (o) => <span className="mono">{o.account}</span> }, { key: 'entity', label: 'Entity' }]} />
+            </Card>
+          </div>
+          <div hidden={sec !== 'steps'}><Precautions d={d} /></div>
+          <div hidden={sec !== 'notes'}><NotesCard d={d} /></div>
+          <div hidden={sec !== 'evidence'}>
+            <Card title="Evidence" id="evidence">
+              <EvidenceList items={d.evidence} />
+              {a.status !== 'Closed' && a.assigned_to && <EvidenceUpload path={`/alerts/${a.id}/evidence`} />}
+            </Card>
+          </div>
+          <div hidden={sec !== 'activity'}>
+            <Card title="Activity log & system emails" id="activity">
+              <ul className="timeline">
+                {d.events.map((e: any) => <li key={e.id} className={e.to_status === 'Closed' ? 'close' : ''}><div><b>{e.action}</b> {e.to_status && e.from_status !== e.to_status && <StatusBadge s={e.to_status} />}</div><div className="t-when">{fmtDateTime(e.ts)} · {e.actor_name}</div>{e.comment && <div className="small" style={{ whiteSpace: 'pre-wrap' }}>{e.comment}</div>}</li>)}
+              </ul>
+              {d.emails.length > 0 && <><div className="hr" /><h3>Emails ({d.emails.length})</h3>{d.emails.map((m: any) => <div key={m.id} className="small" style={{ marginTop: 6 }}><b>{m.subject}</b> · to {m.to_addr} · {fmtDateTime(m.ts)}</div>)}</>}
+            </Card>
+          </div>
         </div>
         <div className="stack rail">
           <ActionPanel d={d} meta={meta.data} />
@@ -250,7 +272,7 @@ function ActionPanel({ d, meta }: { d: any; meta: any }) {
             <button className="btn btn-primary" disabled={!decision || !sub || !rationale.trim() || ['Referred to FP&I', 'Re-scheduled'].includes(a.status)} onClick={() => run(isPrev ? { kind: 'prevention_decide', decision, reason: sub, description: rationale, alsoIds: also } : { kind: 'decide', decision, subClass: sub, rationale, alsoIds: also }, 'Decision recorded and sent to DSP + CRM')}>Submit decision</button>
             <div className="hr" />
             <div className="kpi-label">Pre-populated emails (FR-ALT-056)</div>
-            <div className="row">{meta?.emailTemplates?.map((t: any) => <button key={t.id} className="btn btn-sm btn-ghost" style={{ whiteSpace: 'normal', textAlign: 'left' }} onClick={() => act(() => api(`/alerts/${a.id}/email`, { method: 'POST', body: { template: t.id } }), `Email sent: ${t.subject}`)}>✉ {t.step}</button>)}</div>
+            <div className="row">{meta?.emailTemplates?.map((t: any) => <button key={t.id} className="btn btn-sm btn-email" title={`Send: ${t.subject}`} onClick={() => act(() => api(`/alerts/${a.id}/email`, { method: 'POST', body: { template: t.id } }), `Email sent: ${t.subject}`)}>✉ {t.step}</button>)}</div>
           </>
         )}
       </div>

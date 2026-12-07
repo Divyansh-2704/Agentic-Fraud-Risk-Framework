@@ -87,6 +87,10 @@ CREATE TABLE IF NOT EXISTS agent_runs (id SERIAL PRIMARY KEY, agent_id TEXT, ts 
 ALTER TABLE case_transactions ADD COLUMN IF NOT EXISTS autofilled INTEGER DEFAULT 0;
 ALTER TABLE case_parties ADD COLUMN IF NOT EXISTS autofilled INTEGER DEFAULT 0;
 ALTER TABLE activity_log ADD COLUMN IF NOT EXISTS autofilled INTEGER DEFAULT 0;
+ALTER TABLE outbox ADD COLUMN IF NOT EXISTS sent_by TEXT;
+CREATE INDEX IF NOT EXISTS ix_alert_events_actor ON alert_events(actor);
+CREATE INDEX IF NOT EXISTS ix_audit_actor ON audit_trail(actor);
+CREATE INDEX IF NOT EXISTS ix_outbox_related ON outbox(related_id);
 `
 /** Every table, children first (used by the seed reset). */
 export const TABLES = ['ai_analyses', 'agent_runs', 'agent_registry', 'config', 'outbox', 'recoveries', 'post_tasks', 'case_investigators', 'audit_trail', 'evidence_files', 'evidence',

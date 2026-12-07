@@ -84,8 +84,8 @@ The script checks the PostgreSQL connection, type-checks, runs both suites below
 
 | Suite | Tests | Covers |
 |---|---|---|
-| Server (Vitest, `server/test`) | 108 | 23 workflow-rule tests; 9 API end-to-end tests (alert to closed case, recovery, re-open); 76 scenario-pack tests (every scenario's start state and outcome, plus the UAT issues-log fixes) |
-| UI (Playwright + Chromium, `e2e-ui/`) | 73 | Every scenario's **Start** button opens the right record in the right state; TC-A01 and TC-A02 end to end through the screens; one check per issue in the UAT issues log |
+| Server (Vitest, `server/test`) | 170 | 23 workflow-rule tests; 9 API end-to-end tests (alert to closed case, recovery, re-open); scenario-pack tests (every scenario's start state and outcome, plus the UAT issues-log fixes); allocation, AI agent, case auto-fill and employee-activity tests |
+| UI (Playwright + Chromium, `e2e-ui/`) | 88 | Every scenario's **Start** button opens the right record in the right state; TC-A01 and TC-A02 end to end through the screens; one check per issue in the UAT issues log; allocation, AI panel, auto-fill, collapsible navigation and Employee activity |
 
 The UI tests start their own API and UI on ports 4100 and 5273, so they can run while `npm run dev` is open.
 ## Test scenarios (UAT pack)
@@ -131,7 +131,7 @@ Use the selector in the top right to switch user. Login is a demo `X-User` heade
 
 | Sheet | Screens | Key rules enforced server-side |
 |---|---|---|
-| 1 · Big Picture | Home, **Process map** (live counts per station) | Golden rule FR-CASE-030/085 |
+| 1 · Big Picture | Home; Appendix: **Process map** (live counts per station), Who does what | Golden rule FR-CASE-030/085 |
 | 2 · Detection alerts | Alert queue, Alert workspace | Ingest and normalise with immutable raw payload and data-quality exceptions. L1/L2 triage, department routing, pre-filled precautionary steps, EDD SR via a simulated CRM, re-schedule (+24h, max 3, TAT paused), refer to FP&I, multi-alert decision, mandatory rationale, decision fed back to DSP and CRM |
 | 3 · Prevention alerts | Prevention desk | Prioritised and auto-allocated, Green/Red/Grey codes, Grey transactions held, Approve/Reject, SLA breach escalates to the manager |
 | 4 · Case + Checker | Case workspace (Fraud Ops sections) | Unique Case ID, alert details inherited, save draft, mandatory validation on submit. Checker must be a different person. Routing table (FR-CASE-035) with a configurable "X" |
@@ -180,6 +180,27 @@ The seed drives every case through the **same services the API uses**, so the au
 | OpenPages / FIU | "Push" generates a reference ID |
 | Outlook | `outbox` table. Users see mail to them and to their team mailbox (fraud.ops@, fpi.team@, hr.governance@) |
 | Maktaba | Link by reference |
+
+## Navigation
+
+- **Sidebar.** The button next to the logo collapses the sidebar to a strip of icons (hover for the name). Each group heading (Overview, Stage A, Stage B, Insight, AI agents, Admin, Appendix) folds open or closed. The browser remembers both choices.
+- **Appendix.** Reference pages: **Process map** and **Who does what** (the roles and what each one can do).
+- **Alert and case pages.** The left list opens one section at a time (AI recommendation, Alert record, Customer, Transactions, ...). The **Actions** panel stays on the right on every section. The **Sections** button hides the list; switching sections keeps unsaved edits. Group headings (Assessment, Customer, Work, Record on alerts; Fraud Ops, Investigation, Record on cases) are amber labels with a divider line, so they never look like a clickable section. A heading folds or opens its group and shows its item count when folded. The open section always stays listed. The browser remembers folded groups.
+- **Pre-populated emails** on the alert page are bordered amber buttons, so they stand out from the other actions.
+
+## Employee activity (super user)
+
+**Admin > Employee activity** is visible only to the super user, and the API refuses everyone else (403).
+
+1. **Pick an employee.** Each card shows their open alerts, open cases, overdue items, the alerts and cases they closed this month, and how many actions they have recorded.
+2. **Their work.**
+   - **Alerts & cases**: everything they are assigned to, decided, hold a case role on (Maker, Checker, Investigator, co-investigator, ...) or acted on, with the current stage of each. Filter: all / open / closed.
+   - **Timeline**: every action they took, newest first, with a date range and type filter (Alert / Case / Diary).
+   - **Emails sent**: system emails their actions triggered. New emails record the sender. Older emails are matched to the employee's action on the same record within 5 seconds.
+3. **Full audit trail.** Click any alert or case to see its complete trail, all actors included. The employee's own steps are highlighted.
+4. **Export to Excel.** One workbook with five sheets: Summary, Alerts & cases, Timeline, Emails, and Audit trails (every record's full trail, with a "By this employee" column).
+
+API: `GET /api/admin/employees`, `/api/admin/employees/:id/{records,timeline,emails,export}`, `/api/admin/trail/{alert|case}/:id`.
 
 ## Alert allocation (balanced)
 
