@@ -19,16 +19,16 @@ it.skipIf(!process.env.MASKING_IT)('no real value reaches the LLM for any seeded
   const leaks: string[] = []
   let calls = 0
   const llm = express(); llm.use(express.json({ limit: '20mb' }))
-  llm.post('/chat/completions', (q, r) => {
+  llm.post('/v1/messages', (q, r) => { // mock of the Anthropic Messages API
     calls++
-    const prompt = q.body.messages[1].content
+    const prompt = q.body.messages[0].content
     for (const v of real) if (prompt.includes(v)) leaks.push(v)
     const masked = JSON.parse(prompt.split('<alert_data>\n')[1].split('\n</alert_data>')[0])
-    r.json({ model: 'mock', choices: [{ message: { content: JSON.stringify({ verdict: 'Inconclusive', confidence: 50, summary: `Customer ${masked.customer.name}.`, suggested_sub_classification: '', evidence: [{ finding: 'x', direction: 'neutral', weight: 'weak', sources: ['alert.risk_score'] }], red_flags: [], mitigating_factors: [], missing_information: [], recommended_next_steps: [], draft_rationale: `${masked.customer.name} ${masked.customer.cif}` }) } }] })
+    r.json({ id: 'msg_mock', type: 'message', role: 'assistant', model: q.body.model, stop_reason: 'end_turn', stop_details: null, usage: { input_tokens: 0, output_tokens: 0 }, content: [{ type: 'text', text: JSON.stringify({ verdict: 'Inconclusive', confidence: 50, summary: `Customer ${masked.customer.name}.`, suggested_sub_classification: '', evidence: [{ finding: 'x', direction: 'neutral', weight: 'weak', sources: ['alert.risk_score'] }], red_flags: [], mitigating_factors: [], missing_information: [], recommended_next_steps: [], draft_rationale: `${masked.customer.name} ${masked.customer.cif}` }) }] })
   })
   const srv = llm.listen(0)
-  process.env.OPENROUTER_BASE_URL = `http://127.0.0.1:${(srv.address() as AddressInfo).port}`
-  process.env.OPENROUTER_API_KEY = 'mock'; process.env.AI_AGENT_DISABLED = ''
+  process.env.ANTHROPIC_BASE_URL = `http://127.0.0.1:${(srv.address() as AddressInfo).port}`
+  process.env.ANTHROPIC_API_KEY = 'mock'; process.env.AI_AGENT_DISABLED = ''
   process.env.MASKING_URL ||= 'http://127.0.0.1:5055/'
   const ids = (await all('SELECT id FROM alerts ORDER BY id')).map((r) => r.id)
   await exec('TRUNCATE ai_analyses')

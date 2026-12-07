@@ -271,3 +271,22 @@ table.tbl { width: 100%; border-collapse: collapse; font-size: 13px; }
 .suggest .kind { font-size: 10px; font-weight: 700; letter-spacing: .05em; text-transform: uppercase; color: var(--muted); min-width: 38px; }
 .suggest .sub { color: var(--muted); font-size: 12px; margin-left: auto; white-space: nowrap; }
 .suggest .suggest-all { color: var(--muted); font-size: 12px; border-bottom: 0; }
+/* Rules-based auto-fill: values still to be checked (blue-violet, distinct from the amber accent) */
+:root { --auto-bg: #eef1ff; --auto-border: #7c8cff; --auto-ink: #3b46b8; }
+.field.auto .input, .field.auto select, .field.auto textarea { background: var(--auto-bg); border-color: var(--auto-border); }
+.auto-tag { margin-left: 6px; padding: 0 5px; border-radius: 3px; background: var(--auto-border); color: #fff; font-size: 10px; font-weight: 700; letter-spacing: .5px; vertical-align: 1px; }
+.check.auto { background: var(--auto-bg); outline: 1px solid var(--auto-border); border-radius: 4px; padding: 2px 6px; }
+tr.auto td { background: var(--auto-bg); }
+tr.auto td:first-child { box-shadow: inset 3px 0 0 var(--auto-border); }
+.auto-row { background: var(--auto-bg); box-shadow: inset 3px 0 0 var(--auto-border); padding-left: 8px; }
+.btn-auto { border-color: var(--auto-border); color: var(--auto-ink); background: #fff; }
+.btn-auto-primary { background: var(--auto-border); border-color: var(--auto-border); color: #fff; font-weight: 600; }
+.autofill-box { display: flex; flex-direction: column; gap: 6px; padding: 10px; border: 1px dashed var(--auto-border); border-radius: 6px; background: #f8f9ff; }
+.auto-legend { display: flex; align-items: flex-start; gap: 6px; color: var(--auto-ink); }
+.auto-swatch { flex: none; width: 14px; height: 14px; margin-top: 2px; border-radius: 3px; background: var(--auto-bg); border: 1px solid var(--auto-border); }
+.qa { display: flex; flex-direction: column; gap: 6px; }
+.qa-row { display: flex; gap: 8px; align-items: flex-start; font-size: 12.5px; }
+.qa-ico { flex: none; width: 18px; height: 18px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; font-size: 11px; font-weight: 700; color: #fff; }
+.qa-ok .qa-ico { background: #2e9d5b; }
+.qa-warn .qa-ico { background: #ff7810; }
+.qa-info .qa-ico { background: var(--auto-border); }

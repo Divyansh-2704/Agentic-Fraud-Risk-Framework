@@ -12,7 +12,7 @@ const STATUS_TEXT: Record<string, string> = {
   llm_error: 'LLM error', invalid_output: 'Unusable answer', failed: 'Failed',
 }
 const STATUS_HELP: Record<string, string> = {
-  not_configured: 'The AI agent is ready but has no OpenRouter API key yet. Add OPENROUTER_API_KEY to the server settings, then run the analysis.',
+  not_configured: 'The AI agent is ready but has no Anthropic API key yet. Add ANTHROPIC_API_KEY to the server settings, then run the analysis.',
   masking_unavailable: 'The Presidio masking service could not be reached or its check failed, so nothing was sent to the LLM. Try again when the service is running.',
   llm_error: 'The LLM call failed.',
   invalid_output: 'The model answered in a format that could not be validated, so it was discarded. Try again.',

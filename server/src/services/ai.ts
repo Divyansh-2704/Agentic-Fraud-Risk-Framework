@@ -1,32 +1,44 @@
 // Disposition agent (#4): recommends Confirmed Fraud / False Positive / Inconclusive for an alert, with evidence.
 //
-//   real alert data ──► Presidio masking service ──► masked JSON ──► LLM (OpenRouter) ──► masked answer
+//   real alert data ──► Presidio masking service ──► masked JSON ──► Claude (Anthropic API) ──► masked answer
 //                              │ token table stays here                                      │
 //                              └──────────────── unmask (tokens -> real values) ◄────────────┘──► analyst
 //
 // Guardrails: nothing is sent unless masking succeeded and no known real value is left in the masked JSON (fails
 // closed); the answer must match a strict schema; every evidence item must cite records that exist; a decisive verdict
 // without verified evidence is downgraded to Inconclusive. The agent only recommends: the analyst still decides.
+import Anthropic from '@anthropic-ai/sdk'
 import { waitUntil } from '@vercel/functions'
 import { ALERT_SUBCLASS, type User } from '../../../shared/src/index.js'
 import { all, get, getConfig, insert, json, nowIso, outsideTx, run, type Row } from '../db.js'
 import { PROMPT_VERSION, RESPONSE_SCHEMA, SYSTEM_PROMPT, userPrompt, VERDICTS, type Verdict } from './aiPrompt.js'
 import { bad, canSeeAlert, forbidden, hasRole, notFound } from './common.js'
 
-export interface AiConfig { enabled: boolean; autoAnalyse: boolean; model: string; fallbackModel: string; reasoningEffort: 'none' | 'low' | 'medium' | 'high' }
-// fallbackModel answers when the main model cannot (no OpenRouter credits, model unavailable, rate limit after retries).
-// Default: a free OpenRouter model, so the prototype works on a free-tier key; '' switches the fallback off.
-export const AI_DEFAULTS: AiConfig = { enabled: true, autoAnalyse: true, model: 'anthropic/claude-sonnet-5.5', fallbackModel: 'baidu/ernie-5.5-flash-preview:free', reasoningEffort: 'medium' }
-const aiConfig = (): AiConfig => ({ ...AI_DEFAULTS, ...getConfig<Partial<AiConfig>>('aiAgent', {}) })
+export type Effort = 'low' | 'medium' | 'high' | 'xhigh' | 'max'
+export interface AiConfig { enabled: boolean; autoAnalyse: boolean; model: string; effort: Effort }
+// Claude Opus 5.5 at medium effort (the model's own default). Both are editable on the Configuration page.
+export const AI_DEFAULTS: AiConfig = { enabled: true, autoAnalyse: true, model: 'claude-opus-5-5', effort: 'medium' }
+export const EFFORTS: Effort[] = ['low', 'medium', 'high', 'xhigh', 'max']
+/** Stored settings over the defaults; an OpenRouter-style model id ("vendor/model") from an older version is ignored. */
+export const aiConfig = (): AiConfig => {
+  const stored = getConfig<Partial<AiConfig> & Record<string, unknown>>('aiAgent', {})
+  const cfg = { ...AI_DEFAULTS, ...stored }
+  return {
+    enabled: cfg.enabled, autoAnalyse: cfg.autoAnalyse,
+    model: typeof cfg.model === 'string' && cfg.model && !cfg.model.includes('/') ? cfg.model : AI_DEFAULTS.model,
+    effort: EFFORTS.includes(cfg.effort) ? cfg.effort : AI_DEFAULTS.effort,
+  }
+}
 
-const OPENROUTER_BASE = () => (process.env.OPENROUTER_BASE_URL ?? 'https://openrouter.ai/api/v1').replace(/\/$/, '')
 const maskingBase = () => { const u = process.env.MASKING_URL || 'http://127.0.0.1:5055/'; return u.endsWith('/') ? u : `${u}/` }
 const disabledByEnv = () => !!process.env.AI_AGENT_DISABLED && process.env.AI_AGENT_DISABLED !== '0'
+/** The Anthropic API key (ANTHROPIC_API_KEY in .env locally, a project environment variable on Vercel). */
+const hasApiKey = () => !!(process.env.ANTHROPIC_API_KEY || process.env.ANTHROPIC_AUTH_TOKEN)
 const STALE_RUNNING_MS = 5 * 60_000
 
 export function aiState() {
   const cfg = aiConfig()
-  return { configured: !!process.env.OPENROUTER_API_KEY, enabled: cfg.enabled && !disabledByEnv(), autoAnalyse: cfg.autoAnalyse, model: cfg.model, promptVersion: PROMPT_VERSION }
+  return { configured: hasApiKey(), enabled: cfg.enabled && !disabledByEnv(), autoAnalyse: cfg.autoAnalyse, model: cfg.model, effort: cfg.effort, promptVersion: PROMPT_VERSION }
 }
 
 // ---------------------------------------------------------------- context (real data; masked before it leaves)
@@ -142,84 +154,67 @@ export function unmask<T>(value: T, mapping: Record<string, string>): T {
   return value
 }
 
-// ---------------------------------------------------------------- LLM call (OpenRouter)
+// ---------------------------------------------------------------- LLM call (Claude, official Anthropic SDK)
 class AiError extends Error { constructor(public code: 'not_configured' | 'masking_unavailable' | 'llm_error' | 'invalid_output', message: string) { super(message) } }
-/** An OpenRouter failure, classified: retryable (try the same model again) and/or worth trying the fallback model. */
-class LlmError extends AiError {
-  constructor(message: string, public httpStatus: number | null, public retryable: boolean, public tryFallback: boolean) { super('llm_error', message) }
+class LlmError extends AiError { constructor(message: string) { super('llm_error', message) } }
+
+/** Structured outputs accept no numeric bounds (minimum / maximum): they are checked in code (validateShape). */
+function apiSchema(node: any): any {
+  if (Array.isArray(node)) return node.map(apiSchema)
+  if (!node || typeof node !== 'object') return node
+  return Object.fromEntries(Object.entries(node).filter(([k]) => !['minimum', 'maximum', 'multipleOf', 'minLength', 'maxLength'].includes(k)).map(([k, v]) => [k, apiSchema(v)]))
 }
+const OUTPUT_SCHEMA = apiSchema(RESPONSE_SCHEMA)
+/** Models that accept the server-side refusal fallback (`fallbacks: "default"`). */
+const FALLBACK_MODELS = new Set(['claude-opus-5-5', 'claude-opus-5', 'claude-sonnet-5-5', 'claude-fable-5-2', 'claude-fable-5-1'])
 
-interface LlmReply { content: string; model: string; usage: unknown }
-// AI_RETRY_SCALE=0 makes the tests skip the waits.
-const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms * Number(process.env.AI_RETRY_SCALE ?? 1)))
+// Reads ANTHROPIC_API_KEY (and ANTHROPIC_BASE_URL, used by the tests' mock). The SDK retries rate limits, overload and
+// connection errors twice with back-off by itself.
+const claude = () => new Anthropic({ timeout: 180_000, maxRetries: 2 })
 
-async function callOpenRouter(messages: { role: string; content: string }[], model: string, cfg: AiConfig, structured: boolean): Promise<LlmReply> {
-  // The output budget includes the model's hidden reasoning, so it must be well above the ~2k tokens of the answer.
-  const body: Record<string, unknown> = { model, messages, max_tokens: 16_000 }
-  if (structured) {
-    body.response_format = { type: 'json_schema', json_schema: { name: 'alert_disposition', strict: true, schema: RESPONSE_SCHEMA } }
-    body.provider = { require_parameters: true }
-  }
-  if (cfg.reasoningEffort !== 'none') body.reasoning = { effort: cfg.reasoningEffort, exclude: true }
-  else body.temperature = 0
-  let res: Response
-  try {
-    res = await fetch(`${OPENROUTER_BASE()}/chat/completions`, {
-      method: 'POST',
-      headers: { Authorization: `Bearer ${process.env.OPENROUTER_API_KEY}`, 'Content-Type': 'application/json', 'X-Title': 'Agentic Fraud Risk Framework (prototype)' },
-      body: JSON.stringify(body), signal: AbortSignal.timeout(180_000),
-    })
-  } catch (e: any) { throw new LlmError(`OpenRouter unreachable or too slow (${e?.name === 'TimeoutError' ? 'timed out after 3 minutes' : e?.message ?? e}).`, null, true, true) }
-  const data: any = await res.json().catch(() => ({}))
-  if (!res.ok || data.error) {
-    const status = Number(res.ok ? data.error?.code ?? 502 : res.status) || 502
-    const detail = String(data.error?.message ?? 'request failed').slice(0, 300)
-    if (status === 402) throw new LlmError(`The OpenRouter account has no credits for ${model} (402). Add credits at openrouter.ai/settings/credits, or choose a free model (name ending in ":free") on the Configuration page.`, 402, false, true)
-    if (status === 401) throw new LlmError('OpenRouter rejected the API key (401). Check OPENROUTER_API_KEY in the server settings.', 401, false, false)
-    if (status === 404) throw new LlmError(`OpenRouter does not offer the model "${model}" (404). Check the model name on the Configuration page.`, 404, false, true)
-    if (status === 403) throw new LlmError(`OpenRouter refused the request for ${model} (403): ${detail}`, 403, false, true)
-    if (status === 429) throw new LlmError(`${model} is rate-limited right now (429). ${detail}`, 429, true, true)
-    if (status === 400) throw new LlmError(`OpenRouter could not process the request for ${model} (400): ${detail}`, 400, false, false)
-    throw new LlmError(`OpenRouter error ${status} for ${model}: ${detail}`, status, true, true)
-  }
-  const choice = data.choices?.[0]
-  const content = choice?.message?.content
-  if (choice?.finish_reason === 'length') throw new LlmError(`${model} ran out of output space before finishing its answer.`, null, true, true)
-  if (typeof content !== 'string' || !content.trim()) throw new LlmError(`${model} returned an empty answer.`, null, true, true)
-  return { content, model, usage: data.usage ?? null }
+interface LlmReply { content: Anthropic.Beta.BetaContentBlock[]; text: string; model: string; fallbackNote: string | null; usage: unknown }
+
+/** Turns an SDK error into a message an analyst or admin can act on (most specific class first). */
+function describeApiError(e: unknown, model: string): Error {
+  const detail = String((e as any)?.error?.error?.message ?? (e as any)?.message ?? e).slice(0, 300)
+  if (e instanceof Anthropic.AuthenticationError) return new LlmError('Anthropic rejected the API key (401). Check ANTHROPIC_API_KEY in the server settings.')
+  if (e instanceof Anthropic.PermissionDeniedError) return new LlmError(`The API key is not allowed to use ${model} (403): ${detail}`)
+  if (e instanceof Anthropic.NotFoundError) return new LlmError(`The model "${model}" was not found (404). Check the model name on the Configuration page.`)
+  if (e instanceof Anthropic.RateLimitError) return new LlmError(`Rate limit reached for ${model} (429), still after retries. Try again in a minute.`)
+  if (e instanceof Anthropic.BadRequestError) return new LlmError(`The Anthropic API rejected the request for ${model} (400): ${detail}`)
+  if (e instanceof Anthropic.APIConnectionTimeoutError) return new LlmError('The Anthropic API did not answer within 3 minutes.')
+  if (e instanceof Anthropic.APIConnectionError) return new LlmError(`The Anthropic API is unreachable (${detail}).`)
+  if (e instanceof Anthropic.APIError) return new LlmError(`Anthropic API error ${e.status ?? ''} for ${model}, still after retries: ${detail}`)
+  return e instanceof Error ? e : new Error(String(e))
 }
 
 /**
- * Asks the main model; temporary failures are retried (after 2 s, then 6 s). If the main model cannot answer
- * (no credits, unknown model, still failing) the fallback model is asked the same way. Some providers reject
- * structured outputs (400): then the same model is asked again with the schema in the prompt only.
+ * One request to Claude with the JSON schema enforced (structured outputs). Thinking stays at the model's default
+ * (adaptive); effort sets its depth. A policy decline (refusal) is re-run by the API on its fallback model where the
+ * model supports it. An empty or cut-off answer is asked for once more.
  */
-async function askModel(messages: { role: string; content: string }[], cfg: AiConfig): Promise<LlmReply & { fallbackReason: string | null }> {
-  const models = [cfg.model, ...(cfg.fallbackModel && cfg.fallbackModel !== cfg.model ? [cfg.fallbackModel] : [])]
-  let firstError: LlmError | null = null
-  let lastError: LlmError | null = null
-  for (const model of models) {
-    for (let attempt = 0; attempt < 3; attempt++) {
-      try {
-        let reply: LlmReply
-        try { reply = await callOpenRouter(messages, model, cfg, true) } catch (e) {
-          if (!(e instanceof LlmError) || e.httpStatus !== 400) throw e
-          reply = await callOpenRouter(messages, model, { ...cfg, reasoningEffort: 'none' }, false)
-        }
-        return { ...reply, fallbackReason: model === cfg.model ? null : firstError?.message ?? null }
-      } catch (e) {
-        if (!(e instanceof LlmError)) throw e
-        lastError = e
-        if (e.retryable && attempt < 2) { await sleep(attempt === 0 ? 2000 : 6000); continue }
-        break
-      }
+async function askClaude(messages: Anthropic.Beta.BetaMessageParam[], cfg: AiConfig): Promise<LlmReply> {
+  for (let attempt = 0; ; attempt++) {
+    let res: Anthropic.Beta.BetaMessage
+    try {
+      res = await claude().beta.messages.create({
+        model: cfg.model, max_tokens: 16_000, system: SYSTEM_PROMPT, messages,
+        output_config: { effort: cfg.effort, format: { type: 'json_schema', schema: OUTPUT_SCHEMA } },
+        ...(FALLBACK_MODELS.has(cfg.model) ? { betas: ['server-side-fallback-2026-07-01'], fallbacks: 'default' as const } : {}),
+      })
+    } catch (e) { throw describeApiError(e, cfg.model) }
+    if (res.stop_reason === 'refusal') {
+      throw new LlmError(`Claude declined to analyse this alert (refusal${res.stop_details?.category ? `, category ${res.stop_details.category}` : ''}). Decide it without the AI recommendation.`)
     }
-    if (!firstError) firstError = lastError
-    if (!lastError!.tryFallback) break
+    const text = res.content.flatMap((b) => (b.type === 'text' ? [b.text] : [])).join('')
+    if (res.stop_reason === 'max_tokens' || !text.trim()) {
+      if (attempt === 0) continue
+      throw new LlmError(`${res.model} ${res.stop_reason === 'max_tokens' ? 'ran out of output space before finishing its answer' : 'returned an empty answer'}.`)
+    }
+    const declined = res.content.flatMap((b) => (b.type === 'fallback' ? [b.from.model] : []))
+    const fallbackNote = declined.length ? `${declined.join(', ')} declined this request, so the API's refusal fallback answered with ${res.model}.` : null
+    return { content: res.content, text, model: res.model, fallbackNote, usage: res.usage }
   }
-  // Report the main model's problem (that is what needs fixing), plus the fallback's if it failed too.
-  const last = lastError!
-  throw new LlmError(firstError && firstError !== last ? `${firstError.message} The fallback model failed too: ${last.message}` : last.message, last.httpStatus, false, false)
 }
 
 // ---------------------------------------------------------------- validation + grounding
@@ -322,23 +317,24 @@ export async function analyseAlert(alertId: string, actor = 'system') {
   const started = Date.now()
   const tools = ['get_alert', 'get_customer_profile', 'get_transactions_90d', 'get_alert_history', 'get_linked_alerts', 'get_rule_precision', 'mask_with_presidio', 'llm_disposition']
   try {
-    if (!process.env.OPENROUTER_API_KEY) throw new AiError('not_configured', 'No OpenRouter API key: set OPENROUTER_API_KEY to switch the AI agent on.')
+    if (!hasApiKey()) throw new AiError('not_configured', 'No Anthropic API key: set ANTHROPIC_API_KEY to switch the AI agent on.')
     const context = await buildContext(alertId)
     const m = await maskWithPresidio(context)
     const ref = referenceIndex(m.masked)
-    const messages = [{ role: 'system', content: SYSTEM_PROMPT }, { role: 'user', content: userPrompt(m.masked) }]
-    let reply = await askModel(messages, cfg)
-    const fallbackReason = reply.fallbackReason
+    const messages: Anthropic.Beta.BetaMessageParam[] = [{ role: 'user', content: userPrompt(m.masked) }]
+    let reply = await askClaude(messages, cfg)
+    const fallbackNote = reply.fallbackNote
     let parsed: any, errors: string[]
-    try { parsed = parseJson(reply.content); errors = validateShape(parsed) } catch { errors = ['The answer was not valid JSON.'] }
-    if (errors.length) { // one repair attempt
-      // Ask the model that answered (main or fallback) to correct itself.
-      reply = { ...await askModel([...messages, { role: 'assistant', content: reply.content }, { role: 'user', content: `Your answer failed validation:\n- ${errors.join('\n- ')}\nReturn the corrected JSON object only.` }], { ...cfg, model: reply.model, fallbackModel: '' }), fallbackReason }
-      try { parsed = parseJson(reply.content); errors = validateShape(parsed) } catch { errors = ['The answer was not valid JSON.'] }
+    try { parsed = parseJson(reply.text); errors = validateShape(parsed) } catch { errors = ['The answer was not valid JSON.'] }
+    if (errors.length) { // one repair attempt: the schema fixes the shape, this catches the rest (e.g. confidence range)
+      // The assistant turn goes back unchanged (thinking and any fallback blocks included), then the correction.
+      reply = await askClaude([...messages, { role: 'assistant', content: reply.content }, { role: 'user', content: `Your answer failed validation:\n- ${errors.join('\n- ')}\nReturn the corrected JSON object only.` }], cfg)
+      try { parsed = parseJson(reply.text); errors = validateShape(parsed) } catch { errors = ['The answer was not valid JSON.'] }
       if (errors.length) throw new AiError('invalid_output', `The model's answer did not match the required format: ${errors.slice(0, 3).join(' ')}`)
     }
     const guarded = applyGuardrails(parsed as AiResult, ref)
-    if (fallbackReason) guarded.model_note = `Answered by the fallback model ${reply.model} because the main model ${cfg.model} could not be used. ${fallbackReason}`
+    const note = reply.fallbackNote ?? fallbackNote
+    if (note) guarded.model_note = note
     const result = unmask(guarded, m.mapping)
     await saveRow(alertId, {
       status: 'done', verdict: result.verdict, confidence: result.confidence, model: reply.model, prompt_version: PROMPT_VERSION,

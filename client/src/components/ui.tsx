@@ -67,14 +67,15 @@ export function Kpi({ label, value, sub, onClick, selected, tone }: { label: str
   )
 }
 
-export function Field({ label, req, children, hint }: { label: string; req?: boolean; children: ReactNode; hint?: ReactNode }) {
+/** `auto`: the value was filled by the rules-based auto-fill and is not yet checked (highlighted, source in the tooltip). */
+export function Field({ label, req, children, hint, auto }: { label: string; req?: boolean; children: ReactNode; hint?: ReactNode; auto?: { source: string } }) {
   // Tie the label to its control (screen readers, and label-based selectors in the automated UI tests).
   const autoId = useId()
   const single = isValidElement(children) && ((typeof children.type === 'string' && ['input', 'select', 'textarea'].includes(children.type)) || children.type === Select)
   const id = single ? ((children.props as any).id ?? autoId) : undefined
   return (
-    <div className="field">
-      <label htmlFor={id}>{label}{req && <span className="req"> *</span>}</label>
+    <div className={`field ${auto ? 'auto' : ''}`} title={auto ? `Auto-filled from: ${auto.source}. Check it, then edit it or click "Mark as checked".` : undefined}>
+      <label htmlFor={id}>{label}{req && <span className="req"> *</span>}{auto && <span className="auto-tag">AUTO</span>}</label>
       {single ? cloneElement(children as ReactElement<any>, { id }) : children}
       {hint && <span className="small muted">{hint}</span>}
     </div>
@@ -199,13 +200,15 @@ export function ConfirmModal({ title, message, confirm, tone = 'primary', onClos
   )
 }
 
-export function CommentModal({ title, label = 'Comment', confirm, tone = 'primary', onClose, onConfirm, children }: { title: string; label?: string; confirm: string; tone?: 'primary' | 'accent' | 'danger'; onClose: () => void; onConfirm: (comment: string) => void; children?: ReactNode }) {
-  const [c, setC] = useState('')
+export function CommentModal({ title, label = 'Comment', confirm, tone = 'primary', onClose, onConfirm, children, initial }: { title: string; label?: string; confirm: string; tone?: 'primary' | 'accent' | 'danger'; onClose: () => void; initial?: string; onConfirm: (comment: string) => void; children?: ReactNode }) {
+  const [c, setC] = useState(initial ?? '')
+  const drafted = !!initial && c === initial
   return (
     <Modal title={title} onClose={onClose} footer={<><button className="btn" onClick={onClose}>Cancel</button><button className={`btn btn-${tone}`} disabled={!c.trim()} onClick={() => onConfirm(c)}>{confirm}</button></>}>
       <div className="stack">
         {children}
-        <Field label={label} req><textarea value={c} onChange={(e) => setC(e.target.value)} autoFocus placeholder="Required on every routing action" /></Field>
+        <Field label={label} req auto={drafted ? { source: 'drafted by the system from the case data; edit it before confirming' } : undefined}><textarea value={c} onChange={(e) => setC(e.target.value)} autoFocus placeholder="Required on every routing action" /></Field>
+        {drafted && <div className="small muted">Drafted from the case data. Replace anything in &lt;angle brackets&gt; and adjust the wording before confirming.</div>}
       </div>
     </Modal>
   )

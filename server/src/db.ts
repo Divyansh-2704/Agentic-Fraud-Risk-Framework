@@ -83,6 +83,10 @@ CREATE TABLE IF NOT EXISTS ai_analyses (alert_id TEXT PRIMARY KEY, status TEXT, 
   finished_at TEXT, duration_ms INTEGER, usage TEXT);
 CREATE TABLE IF NOT EXISTS agent_runs (id SERIAL PRIMARY KEY, agent_id TEXT, ts TEXT, actor TEXT, target_type TEXT,
   target_id TEXT, tool_calls TEXT, output TEXT, status TEXT);
+-- Rows added by the rules-based auto-fill: 1 = still to check, 2 = checked (services/autofill.ts).
+ALTER TABLE case_transactions ADD COLUMN IF NOT EXISTS autofilled INTEGER DEFAULT 0;
+ALTER TABLE case_parties ADD COLUMN IF NOT EXISTS autofilled INTEGER DEFAULT 0;
+ALTER TABLE activity_log ADD COLUMN IF NOT EXISTS autofilled INTEGER DEFAULT 0;
 `
 /** Every table, children first (used by the seed reset). */
 export const TABLES = ['ai_analyses', 'agent_runs', 'agent_registry', 'config', 'outbox', 'recoveries', 'post_tasks', 'case_investigators', 'audit_trail', 'evidence_files', 'evidence',

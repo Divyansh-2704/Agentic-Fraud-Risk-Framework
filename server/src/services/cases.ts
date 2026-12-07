@@ -8,6 +8,7 @@ import { evaluateRouting, type RoutingRule } from '../workflow/routing.js'
 import { AGE_BUCKETS, ageBucket, bad, canSeeAlert, canSeeCase, forbidden, fuzzyMatch, getUser, hasRole, isFpi, listUsers, MAILBOX, notFound, sendEmail, userName } from './common.js'
 import { customerIds } from './alerts.js'
 import { buildCaseReport } from './report.js'
+import { autofillAuditLine, caseQa } from './autofill.js'
 
 export const STAKEHOLDERS = `${MAILBOX.FPI}; ${MAILBOX.FRAUD_OPS}; business.unit@auronova.example`
 
@@ -28,12 +29,12 @@ export function emptyCaseData() {
 }
 export type CaseData = ReturnType<typeof emptyCaseData>
 
-const loadCase = async (id: string) => {
+export const loadCase = async (id: string) => {
   const c = await get('SELECT * FROM cases WHERE id = ?', id)
   if (!c) throw notFound('Case not found')
   return c
 }
-const caseData = (c: Row): CaseData => ({ ...emptyCaseData(), ...json(c.data, {}) })
+export const caseData = (c: Row): CaseData => ({ ...emptyCaseData(), ...json(c.data, {}) })
 
 // ---------- Validation ----------
 export function missingMandatory(c: Row, d: CaseData) {
@@ -149,7 +150,7 @@ export async function getCaseFull(u: User, id: string) {
   const routing = c.risk_l1 ? evaluateRouting({ riskL1: c.risk_l1, riskL2: c.risk_l2, successfulAmountAed: s.successfulAed }, routingCfg().rules, routingCfg().afsThresholdAed) : null
   const checklist = (await all('SELECT * FROM checklist_items WHERE case_id = ? ORDER BY id', id)).map((i) => ({ ...i, assigned_name: userName(i.assigned_to) }))
   const audit = (await all('SELECT * FROM audit_trail WHERE case_id = ? ORDER BY ts DESC, id DESC', id)).map((a): Row => ({ ...a, actor_name: userName(a.actor) ?? a.actor, changes: json<any>(a.changes, null) }))
-  return {
+  const out = {
     case: caseDto(c, new Set(txns.length ? [id] : [])),
     data: { ...d, financialImpact: computeImpact(d.financialImpact) },
     computed: {
@@ -180,6 +181,16 @@ export async function getCaseFull(u: User, id: string) {
       reviewer: userName(c.reviewer_id), approver: userName(c.approver_id), creator: userName(c.created_by),
     },
   }
+  // Auto-fill: where each auto-filled value came from (kept out of the editable data), QA checks and draft comments.
+  const { autofill = {}, ...data } = out.data as any
+  const qa = await caseQa(c, {
+    txnTotalAed: out.computed.txnTotalAed, txnCount: txns.length, missingMandatory: s.missingMandatory, routing: routing as any,
+    checklist: { done: checklist.filter((i: any) => i.status === 'Completed').length, total: checklist.length },
+    diary: { total: out.activityLog.length, inReport: out.activityLog.filter((l) => l.include_in_report).length },
+    evidence: out.evidence.length, parties: { total: out.parties.length, suspects: out.parties.filter((p) => p.suspect).length },
+    jointPending: c.owner === 'FPI_REVIEWER' ? s.jointPending.REVIEW : s.jointPending.INVESTIGATION,
+  }, out.actions)
+  return { ...out, data, autofill, qa }
 }
 
 export function canEdit(u: User, c: Row) {
@@ -187,7 +198,7 @@ export function canEdit(u: User, c: Row) {
   if (c.assigned_to !== u.id) return false
   return true // assigned user at any open stage may update (FR-CASE-031, 040, 067, 071)
 }
-const requireEdit = async (u: User, c: Row) => {
+export const requireEdit = async (u: User, c: Row) => {
   if (c.frozen) throw bad('Case is closed and frozen (FR-CASE-080). A super user can re-open it.')
   if (c.disabled) throw bad('Case is disabled.')
   if (c.assigned_to !== u.id) {
@@ -197,7 +208,7 @@ const requireEdit = async (u: User, c: Row) => {
   }
 }
 
-async function audit(caseId: string, actor: string, action: string, from: string | null, to: string | null, comment: string | null, changes?: unknown) {
+export async function audit(caseId: string, actor: string, action: string, from: string | null, to: string | null, comment: string | null, changes?: unknown) {
   await insert('audit_trail', { case_id: caseId, ts: nowIso(), actor, action, from_status: from, to_status: to, comment, changes: changes ? JSON.stringify(changes) : null })
 }
 
@@ -273,6 +284,7 @@ export async function saveCase(u: User, id: string, body: { fields?: Row; data?:
   const c = await loadCase(id)
   await requireEdit(u, c)
   const before = caseData(c)
+  if (body.data) delete (body.data as any).autofill // auto-fill metadata is only changed by services/autofill.ts
   const next: CaseData = structuredClone(before)
   for (const [k, v] of Object.entries(body.data ?? {})) {
     if (Array.isArray(v)) (next as any)[k] = v
@@ -362,6 +374,10 @@ export async function transitionCase(u: User, id: string, action: CaseAction, co
     let from: string = c.status
     for (const v of r.via ?? []) { await audit(id, u.id, `${actionLabel(action)} (${v})`, from, v, comment); from = v }
     await audit(id, u.id, actionLabel(action), from, r.to, r.routing ? `${comment}\n[Routing ${r.routing.rule.id}] ${r.routing.explanation}` : comment)
+    if (['submit', 'inv_submit', 'inv_approve_afs'].includes(action)) {
+      const line = await autofillAuditLine(c)
+      if (line) await audit(id, u.id, 'Auto-fill status at hand-over', r.to, r.to, line)
+    }
     if (action === 'reopen') await run('UPDATE case_investigators SET done = 0 WHERE case_id = ?', id)
     for (const e of r.effects) if (e.type === 'email') await sendEmail({ to: e.to, cc: u.email, subject: e.subject, body: `${e.subject}.\n\nCustomer: ${c.customer_name ?? '-'} (CIF ${c.cif ?? '-'})\nRisk: ${c.risk_l1 ?? '-'} / ${c.risk_l2 ?? '-'}\nComment: ${comment}`, relatedType: 'case', relatedId: id, template: e.template })
     if (r.effects.some((e) => e.type === 'post_tasks')) await createPostTasks(id)
@@ -436,7 +452,7 @@ export async function searchCaseTransactions(caseId: string, q: { account?: stri
   if (q.to) { sql += ' AND date <= ?'; p.push(`${q.to}T23:59:59`) }
   return (await all(sql + ' ORDER BY date DESC LIMIT 300', ...p)).filter((t) => !selected.has(t.id)) // FR-CASE-012
 }
-async function addTxnRow(caseId: string, t: Row) {
+export async function addTxnRow(caseId: string, t: Row) {
   const rate = FX_TO_AED[t.currency] ?? 1 // frozen to the transaction date (FR-CASE-011)
   await insert('case_transactions', {
     case_id: caseId, txn_id: t.id, date: t.date, account: t.account, currency: t.currency, amount: Math.abs(t.amount), fx_rate: rate,

@@ -10,6 +10,7 @@ import * as C from './services/cases.js'
 import { getUser } from './services/common.js'
 import { allocateBacklog, eligibleAnalysts, lastRescheduler } from './services/allocation.js'
 import { seedScenarios } from './scenarios.js'
+import { AUTOFILL_DEFAULTS } from './workflow/autofill.js'
 import { SCENARIOS } from '../../shared/src/scenarios.js'
 
 // ---------- deterministic randomness ----------
@@ -31,7 +32,7 @@ export async function resetDb() {
 export const testPackQueueAlerts = () => new Set(SCENARIOS.filter((s) => s.startStatus === 'Yet to start').flatMap((s) => s.records).filter((r) => r.startsWith('ALT-')))
 
 /** Config schema version. Older databases are upgraded on start (once; the lock stops two instances doing it twice). */
-const CONFIG_VERSION = 3
+const CONFIG_VERSION = 5
 export async function migrateConfig() {
   if (Number(getConfig('configVersion', 1)) >= CONFIG_VERSION) return
   await tx(async () => {
@@ -56,6 +57,18 @@ export async function migrateConfig() {
       const done = await allocateBacklog({ keepInQueue: testPackQueueAlerts(), ts })
       console.log(`Allocation update: ${done.length} unassigned alert(s) allocated.`)
     }
+    if (v < 5) {
+      // v5: the AI agent calls Claude through the Anthropic API (was OpenRouter): Claude model id + effort level.
+      const old = getConfig<Record<string, any> | null>('aiAgent', null)
+      if (old) {
+        const effort = { none: 'low', low: 'low', medium: 'medium', high: 'high' }[String(old.effort ?? old.reasoningEffort)] ?? AI_DEFAULTS.effort
+        await setConfig('aiAgent', { enabled: old.enabled ?? true, autoAnalyse: old.autoAnalyse ?? true, model: typeof old.model === 'string' && !old.model.includes('/') ? old.model : AI_DEFAULTS.model, effort })
+      }
+    }
+    if (v < 4) {
+      // v4: mapping tables and thresholds for the rules-based case auto-fill (workflow/autofill.ts).
+      if (!getConfig('autofill', null)) await setConfig('autofill', AUTOFILL_DEFAULTS)
+    }
     await setConfig('configVersion', CONFIG_VERSION)
   })
   await refreshCache()
@@ -76,6 +89,7 @@ export async function seedConfig() {
   await setConfig('reminderDays', 10)
   await setConfig('autoAllocate', { prevention: true, detection: true }) // balanced auto-allocation on arrival (allocation.ts)
   await setConfig('aiAgent', AI_DEFAULTS) // Disposition agent (ai.ts): model, pre-analysis on arrival
+  await setConfig('autofill', AUTOFILL_DEFAULTS) // rules-based case auto-fill (workflow/autofill.ts)
   await setConfig('holidays', ['2026-12-02', '2026-12-03', '2026-12-25', '2027-01-01'])
   await setConfig('scenarios', {
     'SC-101': { dept: 'FRAUD_OPS', complexity: 'High' }, 'SC-102': { dept: 'FRAUD_OPS', complexity: 'High' }, 'SC-205': { dept: 'FRAUD_OPS', complexity: 'Medium' },

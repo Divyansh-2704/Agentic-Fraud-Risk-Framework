@@ -48,12 +48,12 @@ npm run db:setup     # creates fraud_detection + fraud_detection_test (if missin
 npm run dev          # API on http://localhost:4000, UI on http://localhost:5173, Presidio masking service on :5055
 ```
 
-**3. AI agent (optional).** The AI disposition agent needs Python 3.12 for the Presidio masking service and an OpenRouter key:
+**3. AI agent (optional).** The AI disposition agent needs Python 3.12 for the Presidio masking service and an Anthropic API key:
 
 ```powershell
 python -m venv masking-service/.venv
 masking-service/.venv/Scripts/pip install -r masking-service/requirements.txt uvicorn
-# in .env:  OPENROUTER_API_KEY=sk-or-...   (and MASKING_PYTHON=<path to python> if the venv is elsewhere)
+# in .env:  ANTHROPIC_API_KEY=sk-ant-...   (and MASKING_PYTHON=<path to python> if the venv is elsewhere)
 npm run ai:backfill  # one-off: analyse the alerts that already exist (new alerts are analysed on arrival)
 ```
 
@@ -191,6 +191,23 @@ Every new alert (prevention and detection) is assigned when it arrives (`server/
 
 Alerts of one customer stay with one analyst, so they can still be decided together (FR-ALT-011). **Rebalance workload** on the alert queue (Fraud Ops Manager / Super User) previews, then redistributes, every open alert nobody has started (no decision, action, note, edit or evidence yet); a swap pass then evens out the priority and typology mix without changing totals. Switch auto-allocation per category under Configuration.
 
+## Case auto-fill (rules)
+
+Every stage of a fraud case has an **Auto-fill this stage** button in the Workflow box. It fills what the system already knows, and the person only cross-checks. The logic is rules only, with no AI: pure rules in `server/src/workflow/autofill.ts` and data gathering in `server/src/services/autofill.ts`.
+
+| Stage | What it fills |
+|---|---|
+| Fraud Ops Maker | Risk L1 / L2 / title (from the fraud typology, only if the case has none yet), complexity, case description, source, customer role, reporting channel and dates. Adds related transactions to the alerted beneficiary IBAN (±7 days). Financial summary (balance at fraud, lost, saved incl. recorded lien and blocked payments on the case, recovered, prevented count). Mandatory actions from precautionary steps that have a date / reference recorded (a pre-ticked step proves nothing). Adds the alerted payment's beneficiary as a suspect third party. Fraud Ops recommendation from the risk class on the case |
+| FP&I Investigator | Fraud and reportable flags, the financial impact (built so every FR-CASE-045 validation passes), draft diary entries from case facts, and the investigator recommendation incl. STR required |
+| Checker, Reviewer, Approver, HR / Governance | A **Checks before you decide** panel (mandatory fields, amounts vs transactions, risk vs typology, routing, financial validations, checklist, diary, evidence, unchecked auto values) |
+| Every stage | The action dialog (Submit, Approve, Return, ...) opens with a drafted comment |
+
+- **Highlight.** Auto-filled values are shown in blue-violet with an AUTO tag; the tooltip says where each value came from. The colour goes when the person edits the value or clicks **Mark as checked** on the section. Auto-added rows (transactions, parties, diary drafts) are highlighted the same way. Diary drafts stay out of the final report until ticked.
+- **Facts only.** Fields no system holds (scam reach-out method / type / number, source of compromise, unit / branch involved, memo ref, SR actioned time, amount withdrawn after reporting) are listed as "enter manually" instead of guessed.
+- **Never overwrites.** A value a person entered is never replaced. A field is filled only when it is blank, still at its system default, or still holds an earlier auto value nobody changed. No emails are sent, so notifications already sent at the alert stage are not repeated. Re-running it takes back its own earlier values (and auto-added rows) that the rules no longer support, unless someone changed or checked them.
+- **Audit.** "Auto-filled N field(s) (rules)" with Show Diff, "Checked auto-filled values", and at each hand-over "Auto-fill status at hand-over": how many values were accepted, checked, not checked, or changed by the user.
+- **Mapping tables and thresholds** (typology → risk class / scam details, risk → recommendation, L2 and STR thresholds, related-transaction window) are in the `autofill` config key, editable by the super user.
+
 ## AI disposition agent (#4)
 
 For every new alert, the agent recommends **Confirmed Fraud**, **False Positive** or **Inconclusive**, with a confidence and the evidence behind it (`server/src/services/ai.ts`, prompt in `aiPrompt.ts`).
@@ -198,7 +215,7 @@ For every new alert, the agent recommends **Confirmed Fraud**, **False Positive*
 1. It collects the alert, customer KYC (date of birth becomes an age band), 90 days of transactions with baselines, beneficiary history, earlier alerts and cases, alerts sharing the device or beneficiary, and the rule's precision. The alert's own decision is never sent.
 2. The **Presidio masking service** (`masking-service/main.py`) replaces every name, CIF, IBAN, Emirates ID, passport, card, device and transaction ID with a consistent placeholder (`<PERSON_1>`, `<IBAN_GB_2>`...). Known PII fields are always masked; free text goes through Presidio (spaCy + bank/UAE recognizers + the names already found). Merchants in `known_counterparties.txt` are kept. The placeholder table never leaves the Node server.
 3. **Fails closed:** if masking is unavailable, or any known real value is still in the masked JSON, nothing is sent.
-4. The masked JSON goes to **OpenRouter** (default `anthropic/claude-sonnet-5.5`, set under Configuration) with a strict JSON schema. Temporary failures (rate limit, empty or cut-off answer, 5xx) are retried twice. If the main model cannot answer (for example **402: the OpenRouter account has no credits**), the **fallback model** answers instead (default `baidu/ernie-5.5-flash-preview:free`, free tier: 50 requests a day; empty = off) and the result says so. Invalid answers get one repair attempt.
+4. The masked JSON goes to **Claude through the Anthropic API** (official `@anthropic-ai/sdk`; default model `claude-opus-5-5` at effort `medium`, both set under Configuration) with the answer's JSON schema enforced (structured outputs). The SDK retries rate limits, overload and connection errors twice; an empty or cut-off answer is asked for once more. If Claude declines a request (refusal), the API's **server-side refusal fallback** answers on its fallback model and the result says so. Errors are shown in plain words (rejected key, credit balance, unknown model...). Answers that break a rule the schema cannot express (e.g. confidence 0-100) get one repair attempt.
 5. **Grounding:** every evidence item must cite record IDs or field paths that exist in the data; a Confirmed Fraud / False Positive without two verified, non-weak supporting items is downgraded to Inconclusive.
 6. Placeholders are swapped back to real values for the analyst only. The alert page shows the verdict, evidence with sources, gaps, next steps and a draft rationale, plus **What the model saw** (the masked request and answer, for audit). The queue has an **AI verdict** column.
 
@@ -222,7 +239,7 @@ Notes:
 - SSL is switched on automatically for non-local servers, with certificate checks. Add `?sslmode=no-verify` to the URL only for a provider whose certificate Node.js does not trust.
 - To reset the hosted demo data, switch to the System Administrator and use **Scenarios > Reset demo data** (it re-seeds on Vercel, next to the database). Running `npm run seed` from a laptop against a far-away cloud database works but is slow (thousands of round trips).
 - Without `DATABASE_URL` the hosted API answers 503 with a message that says what to configure.
-- **AI agent on Vercel:** `vercel.json` deploys `masking-service/` as a third, private Python service (FastAPI + Presidio + spaCy `en_core_web_md`, ~360 MB, within Vercel's 500 MB Python limit). It has no public route; the Express service reaches it through a service binding that injects `MASKING_URL`. Add **`OPENROUTER_API_KEY`** under Project > Settings > Environment Variables (Production + Preview) and redeploy. New alerts are analysed in the background of the request that created them (`waitUntil`); for the existing backlog, open **Agent hub > Analyse all open alerts** as the manager and keep the page open (it continues the queue every few seconds, since each Vercel request has a time limit).
+- **AI agent on Vercel:** `vercel.json` deploys `masking-service/` as a third, private Python service (FastAPI + Presidio + spaCy `en_core_web_md`, ~360 MB, within Vercel's 500 MB Python limit). It has no public route; the Express service reaches it through a service binding that injects `MASKING_URL`. Add **`ANTHROPIC_API_KEY`** under Project > Settings > Environment Variables (Production + Preview) and redeploy. New alerts are analysed in the background of the request that created them (`waitUntil`); for the existing backlog, open **Agent hub > Analyse all open alerts** as the manager and keep the page open (it continues the queue every few seconds, since each Vercel request has a time limit).
 
 ## Known limitations
 

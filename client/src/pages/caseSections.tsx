@@ -7,19 +7,42 @@ import { Badge, Card, DataTable, Field, fmtAed, fmtDate, fmtDateTime, fmtNum, Mo
 import { EvidenceList } from './AlertWorkspace'
 
 export type Draft = { fields: Record<string, any>; data: Record<string, any> }
-export interface SecProps { full: any; draft: Draft; setDraft: (d: Draft) => void; editable: boolean }
+export interface SecProps { full: any; draft: Draft; setDraft: (d: Draft) => void; editable: boolean; dirty?: boolean; save?: () => Promise<unknown> }
 
 const setData = (p: SecProps, section: string, key: string, v: unknown) => p.setDraft({ ...p.draft, data: { ...p.draft.data, [section]: { ...p.draft.data[section], [key]: v } } })
 const setField = (p: SecProps, key: string, v: unknown) => p.setDraft({ ...p.draft, fields: { ...p.draft.fields, [key]: v } })
 
+// ---------- Rules-based auto-fill: highlight + "Mark as checked" ----------
+const sameV = (a: unknown, b: unknown) => String(a ?? '') === String(b ?? '')
+const draftValue = (p: SecProps, path: string) => path.startsWith('fields.') ? p.draft.fields[path.slice(7)] : p.draft.data[path.split('.')[0]]?.[path.split('.')[1]]
+/** The auto-fill source while the field still holds the auto-filled value and nobody has marked it as checked. */
+export function autoOf(p: SecProps, path: string): { source: string } | undefined {
+  const m = p.full.autofill?.[path]
+  return m && !m.checkedAt && sameV(draftValue(p, path), m.value) ? m : undefined
+}
+const ROW_SOURCE: Record<string, (full: any) => any[]> = { case_transactions: (f) => f.transactions, case_parties: (f) => f.parties, activity_log: (f) => f.activityLog }
+/** Confirms the highlighted (auto-filled) values and rows of one section. */
+export function CheckAuto({ p, prefixes = [], rows = [] }: { p: SecProps; prefixes?: string[]; rows?: string[] }) {
+  const act = useAct()
+  const paths = Object.keys(p.full.autofill ?? {}).filter((k) => prefixes.some((x) => k.startsWith(x)) && autoOf(p, k))
+  const n = paths.length + rows.reduce((s, t) => s + (ROW_SOURCE[t]?.(p.full) ?? []).filter((r: any) => r.autofilled === 1).length, 0)
+  if (!n || !p.editable) return null
+  return <button className="btn btn-sm btn-auto" title="Confirm you have checked the highlighted auto-filled values" onClick={async () => {
+    if (p.dirty) await p.save?.()
+    await act(() => api(`/cases/${p.full.case.id}/autofill/check`, { method: 'POST', body: { paths, rows } }), `${n} auto-filled value(s) marked as checked`)
+  }}>✓ Mark as checked ({n})</button>
+}
+const autoRow = (r: any) => (r.autofilled === 1 ? 'auto' : '')
+
 function Txt({ p, s, k, label, type = 'text', req, max }: { p: SecProps; s: string; k: string; label: string; type?: string; req?: boolean; max?: number }) {
-  return <Field label={label} req={req}><input className="input" type={type} maxLength={max} disabled={!p.editable} value={p.draft.data[s]?.[k] ?? ''} onChange={(e) => setData(p, s, k, type === 'number' ? (e.target.value === '' ? '' : Number(e.target.value)) : e.target.value)} /></Field>
+  return <Field label={label} req={req} auto={autoOf(p, `${s}.${k}`)}><input className="input" type={type} maxLength={max} disabled={!p.editable} value={p.draft.data[s]?.[k] ?? ''} onChange={(e) => setData(p, s, k, type === 'number' ? (e.target.value === '' ? '' : Number(e.target.value)) : e.target.value)} /></Field>
 }
 function Sel({ p, s, k, label, options, req }: { p: SecProps; s: string; k: string; label: string; options: string[]; req?: boolean }) {
-  return <Field label={label} req={req}><Select disabled={!p.editable} value={p.draft.data[s]?.[k]} onChange={(v) => setData(p, s, k, v)} options={options} /></Field>
+  return <Field label={label} req={req} auto={autoOf(p, `${s}.${k}`)}><Select disabled={!p.editable} value={p.draft.data[s]?.[k]} onChange={(v) => setData(p, s, k, v)} options={options} /></Field>
 }
 function Chk({ p, s, k, label }: { p: SecProps; s: string; k: string; label: string }) {
-  return <label className="check"><input type="checkbox" disabled={!p.editable} checked={!!p.draft.data[s]?.[k]} onChange={(e) => setData(p, s, k, e.target.checked)} />{label}</label>
+  const a = autoOf(p, `${s}.${k}`)
+  return <label className={`check ${a ? 'auto' : ''}`} title={a ? `Auto-filled from: ${a.source}` : undefined}><input type="checkbox" disabled={!p.editable} checked={!!p.draft.data[s]?.[k]} onChange={(e) => setData(p, s, k, e.target.checked)} />{label}</label>
 }
 
 // ---------- Fraud Ops sections (FR-CASE-05..022) ----------
@@ -27,17 +50,17 @@ export function DetailsSection(p: SecProps) {
   const c = p.full.case
   const inv = ['FPI_INVESTIGATOR', 'FPI_REVIEWER', 'FPI_APPROVER', 'NONE'].includes(c.owner) && !['Draft', 'Submitted to FO Checker'].includes(c.status)
   return (
-    <Card title="Fraud case details">
+    <Card title="Fraud case details" actions={<CheckAuto p={p} prefixes={['details.', 'fields.complexity', 'investigation.']} />}>
       <div className="form-grid">
         <Field label="Case ID"><input className="input mono" disabled value={c.id} /></Field>
         <Field label="Case creation date"><input className="input" disabled value={fmtDateTime(c.created_at)} /></Field>
         <Field label="Fraud type"><input className="input" disabled value={c.typology ?? '–'} /></Field>
         <Field label="Origin"><input className="input" disabled value={c.origin} /></Field>
-        <Field label="Complexity L1 / L2" req hint="Can be changed during the investigation"><Select disabled={!p.editable} value={p.draft.fields.complexity} onChange={(v) => setField(p, 'complexity', v)} options={DROPDOWNS.complexity} /></Field>
+        <Field label="Complexity L1 / L2" req hint="Can be changed during the investigation" auto={autoOf(p, 'fields.complexity')}><Select disabled={!p.editable} value={p.draft.fields.complexity} onChange={(v) => setField(p, 'complexity', v)} options={DROPDOWNS.complexity} /></Field>
         <Sel p={p} s="details" k="source" label="Source" options={DROPDOWNS.source} />
         <Field label="Customer complaint"><Chk p={p} s="details" k="customerComplaint" label="Yes, raised by customer" /></Field>
       </div>
-      <div style={{ marginTop: 12 }}><Field label="Case description (max 5000 characters)" req><textarea maxLength={5000} rows={4} disabled={!p.editable} value={p.draft.data.details?.description ?? ''} onChange={(e) => setData(p, 'details', 'description', e.target.value)} /></Field></div>
+      <div style={{ marginTop: 12 }}><Field label="Case description (max 5000 characters)" req auto={autoOf(p, 'details.description')}><textarea maxLength={5000} rows={4} disabled={!p.editable} value={p.draft.data.details?.description ?? ''} onChange={(e) => setData(p, 'details', 'description', e.target.value)} /></Field></div>
       {(inv || c.type === 'WHISTLEBLOWER') && (
         <>
           <div className="hr" />
@@ -71,7 +94,7 @@ export function CustomerSection(p: SecProps) {
   const c = p.full.case
   const cust = p.full.parties.find((x: any) => x.kind === 'Customer' && x.ref === c.cif)
   return (
-    <Card title="Customer details">
+    <Card title="Customer details" actions={<CheckAuto p={p} prefixes={['customer.']} />}>
       <div className="form-grid">
         <Field label="CIF" req hint="Name, segment and entity are sourced from core banking on save."><input className="input mono" disabled={!p.editable} value={p.draft.fields.cif ?? ''} onChange={(e) => setField(p, 'cif', e.target.value)} /></Field>
         <Field label="Name of the customer"><input className="input" disabled value={c.customer_name ?? '–'} /></Field>
@@ -86,7 +109,7 @@ export function CustomerSection(p: SecProps) {
 
 export function SourceSection(p: SecProps) {
   return (
-    <Card title="Source details">
+    <Card title="Source details" actions={<CheckAuto p={p} prefixes={['sourceDetails.']} />}>
       <div className="form-grid">
         <Sel p={p} s="sourceDetails" k="reportingChannel" label="Reporting channel" options={DROPDOWNS.reportingChannel} req />
         <Txt p={p} s="sourceDetails" k="dateReported" label="Date reported" type="date" req />
@@ -108,11 +131,11 @@ export function RiskSection(p: SecProps) {
   const l2s = l1 ? Object.keys(RISK_CATEGORIES[l1] ?? {}) : []
   const titles = l1 && l2 ? RISK_CATEGORIES[l1]?.[l2] ?? [] : []
   return (
-    <Card title="Risk classification">
+    <Card title="Risk classification" actions={<CheckAuto p={p} prefixes={['fields.risk_']} />}>
       <div className="form-grid">
-        <Field label="Risk Category (L1)" req><Select disabled={!p.editable} value={l1} onChange={(v) => p.setDraft({ ...p.draft, fields: { ...p.draft.fields, risk_l1: v, risk_l2: '', risk_title: '' } })} options={Object.keys(RISK_CATEGORIES)} /></Field>
-        <Field label="Risk Category (L2)" req><Select disabled={!p.editable || !l1} value={l2} onChange={(v) => p.setDraft({ ...p.draft, fields: { ...p.draft.fields, risk_l2: v, risk_title: '' } })} options={l2s} /></Field>
-        <Field label="Risk title" req><Select disabled={!p.editable || !l2} value={p.draft.fields.risk_title} onChange={(v) => setField(p, 'risk_title', v)} options={titles} /></Field>
+        <Field label="Risk Category (L1)" req auto={autoOf(p, 'fields.risk_l1')}><Select disabled={!p.editable} value={l1} onChange={(v) => p.setDraft({ ...p.draft, fields: { ...p.draft.fields, risk_l1: v, risk_l2: '', risk_title: '' } })} options={Object.keys(RISK_CATEGORIES)} /></Field>
+        <Field label="Risk Category (L2)" req auto={autoOf(p, 'fields.risk_l2')}><Select disabled={!p.editable || !l1} value={l2} onChange={(v) => p.setDraft({ ...p.draft, fields: { ...p.draft.fields, risk_l2: v, risk_title: '' } })} options={l2s} /></Field>
+        <Field label="Risk title" req auto={autoOf(p, 'fields.risk_title')}><Select disabled={!p.editable || !l2} value={p.draft.fields.risk_title} onChange={(v) => setField(p, 'risk_title', v)} options={titles} /></Field>
       </div>
       {p.full.routingPreview && <div className="alert-box info" style={{ marginTop: 12 }}><div><b>Routing on Checker approval (FR-CASE-035):</b> {p.full.routingPreview.explanation}</div></div>}
     </Card>
@@ -129,7 +152,7 @@ export function TransactionsSection(p: SecProps) {
   const res = useApi<any[]>(search)
   return (
     <div className="stack">
-      <Card title="Transaction details" pad={false} actions={<span className="small muted">Currency values frozen to the transaction date (FR-CASE-011)</span>}>
+      <Card title="Transaction details" pad={false} actions={<><span className="small muted">Currency values frozen to the transaction date (FR-CASE-011)</span><CheckAuto p={p} rows={['case_transactions']} /></>}>
         <DataTable rows={p.full.transactions} cols={[
           { key: 'date', label: 'Date', render: (t) => fmtDate(t.date) }, { key: 'txn_id', label: 'Transaction ID', render: (t) => <span className="mono small">{t.txn_id}</span> },
           { key: 'account', label: 'Account', render: (t) => <span className="mono small">{t.account}</span> }, { key: 'type', label: 'Type' },
@@ -137,7 +160,7 @@ export function TransactionsSection(p: SecProps) {
           { key: 'fx_rate', label: 'FX', render: (t) => t.fx_rate },
           { key: 'beneficiary_name', label: 'Beneficiary', render: (t) => <TxnDetails t={t} p={p} /> },
           { key: 'x', label: '', sortable: false, filter: false, render: (t) => p.editable && <button className="btn btn-sm btn-danger" onClick={() => act(() => api(`/cases/${c.id}/transactions/${t.id}`, { method: 'DELETE' }), 'Transaction removed')}>Remove</button> },
-        ]} empty="No transactions selected yet." />
+        ]} rowClass={autoRow} empty="No transactions selected yet." />
       </Card>
       {p.full.computed.txnSummary.length > 0 && (
         <Card title="Summary by transaction type (only amounts with impact, FR-CASE-014)">
@@ -187,7 +210,7 @@ function TxnDetails({ t, p }: { t: any; p: SecProps }) {
 export function FinancialSummarySection(p: SecProps) {
   const fs = p.draft.data.financialSummary ?? {}
   return (
-    <Card title="Financial summary (Fraud Ops, FR-CASE-015/016)">
+    <Card title="Financial summary (Fraud Ops, FR-CASE-015/016)" actions={<CheckAuto p={p} prefixes={['financialSummary.']} />}>
       <div className="form-grid">
         <Txt p={p} s="financialSummary" k="balanceAtFraud" label="Balance at time of fraud (AED)" type="number" />
         <Txt p={p} s="financialSummary" k="amountLost" label="Amount lost (AED)" type="number" />
@@ -209,7 +232,7 @@ export function MandatoryActionsSection(p: SecProps) {
   const setPre = (v: any[]) => p.setDraft({ ...p.draft, data: { ...p.draft.data, precautions: v } })
   return (
     <div className="stack">
-      <Card title="Mandatory actions (FR-CASE-017)">
+      <Card title="Mandatory actions (FR-CASE-017)" actions={<CheckAuto p={p} prefixes={['mandatoryActions.']} />}>
         <div className="form-grid">
           <Chk p={p} s="mandatoryActions" k="reportedToPolice" label="Reported to police" />
           <Sel p={p} s="mandatoryActions" k="policeChannel" label="Channel of police reporting" options={['Call', 'Email', 'In person', 'eCrime portal']} />
@@ -253,7 +276,7 @@ export function PartiesSection(p: SecProps & { canEditParties: boolean }) {
   }
   return (
     <div className="stack">
-      <Card title="Parties involved: suspect / blacklist" pad={false}>
+      <Card title="Parties involved: suspect / blacklist" pad={false} actions={<CheckAuto p={p} rows={['case_parties']} />}>
         <DataTable rows={p.full.parties} cols={[
           { key: 'kind', label: 'Type', render: (x) => <Badge tone={x.kind === 'Staff' ? 'orange' : x.kind === 'Third party' ? 'grey' : ''}>{x.kind}</Badge> },
           { key: 'name', label: 'Name' }, { key: 'ref', label: 'CIF / Staff ID / IBAN', render: (x) => <span className="mono small">{x.ref}</span> },
@@ -261,7 +284,7 @@ export function PartiesSection(p: SecProps & { canEditParties: boolean }) {
           { key: 'suspect', label: 'Suspect', render: (x) => <input type="checkbox" disabled={!p.canEditParties} checked={x.suspect} onChange={(e) => act(() => api(`/cases/${c.id}/parties/${x.id}`, { method: 'PUT', body: { suspect: e.target.checked } }), 'Updated')} /> },
           { key: 'blacklist', label: 'Blacklist', render: (x) => <input type="checkbox" disabled={!p.canEditParties} checked={x.blacklist} onChange={(e) => act(() => api(`/cases/${c.id}/parties/${x.id}`, { method: 'PUT', body: { blacklist: e.target.checked } }), 'Updated')} /> },
           { key: 'x', label: '', sortable: false, filter: false, render: (x) => p.canEditParties && <button className="btn btn-sm btn-danger" onClick={() => act(() => api(`/cases/${c.id}/parties/${x.id}`, { method: 'DELETE' }), 'Removed')}>Remove</button> },
-        ]} empty="No parties recorded." />
+        ]} rowClass={autoRow} empty="No parties recorded." />
       </Card>
       {p.canEditParties && (
         <Card title="Add a party">
@@ -290,14 +313,14 @@ function RecFields({ p, s, str }: { p: SecProps; s: string; str?: boolean }) {
         <Sel p={p} s={s} k="issue" label="Issue" options={DROPDOWNS.recIssue} />
         <Sel p={p} s={s} k="action" label="Action" options={DROPDOWNS.recAction} />
       </div>
-      <div style={{ marginTop: 12 }}><Field label="Recommendation" req={str}><textarea disabled={!p.editable} value={p.draft.data[s]?.text ?? ''} onChange={(e) => setData(p, s, 'text', e.target.value)} /></Field></div>
+      <div style={{ marginTop: 12 }}><Field label="Recommendation" req={str} auto={autoOf(p, `${s}.text`)}><textarea disabled={!p.editable} value={p.draft.data[s]?.text ?? ''} onChange={(e) => setData(p, s, 'text', e.target.value)} /></Field></div>
       {str && <div style={{ marginTop: 10 }}><Chk p={p} s={s} k="strRequired" label="Central Bank STR required (task allocated to Compliance on closure)" /></div>}
     </>
   )
 }
-export const FoRecommendationSection = (p: SecProps) => <Card title="Recommendation (Fraud Ops, FR-CASE-022)"><RecFields p={p} s="recommendation" /></Card>
+export const FoRecommendationSection = (p: SecProps) => <Card title="Recommendation (Fraud Ops, FR-CASE-022)" actions={<CheckAuto p={p} prefixes={['recommendation.']} />}><RecFields p={p} s="recommendation" /></Card>
 export const FpiRecommendationSection = (p: SecProps) => (
-  <Card title="Investigator recommendation (FR-CASE-058/059)">
+  <Card title="Investigator recommendation (FR-CASE-058/059)" actions={<CheckAuto p={p} prefixes={['fpiRecommendation.']} />}>
     <RecFields p={p} s="fpiRecommendation" str />
     <p className="small muted">On closure this recommendation is mapped to post-completion tasks: Op Risk Event, Central Bank STR, Generic Issue, Non-Generic Issue.</p>
   </Card>
@@ -313,7 +336,7 @@ export function FinancialImpactSection(p: SecProps) {
     n('recovery') > n('gross') && 'Recovery must be ≤ Gross loss',
   ].filter(Boolean) as string[]
   return (
-    <Card title="Financial impact (FR-CASE-043..045)">
+    <Card title="Financial impact (FR-CASE-043..045)" actions={<CheckAuto p={p} prefixes={['financialImpact.']} />}>
       <div className="form-grid">
         {[['attempted', 'Attempted fraud'], ['successful', 'Successful fraud'], ['nearMiss', 'Near miss'], ['potential', 'Potential loss'], ['gross', 'Gross loss'], ['recovery', 'Recovery'], ['exposure', 'Total exposure']].map(([k, l]) => <Txt key={k} p={p} s="financialImpact" k={k} label={`${l} (AED)`} type="number" />)}
         <Field label="Net loss (computed = gross − recovery)"><input className="input" disabled value={fmtAed(n('gross') - n('recovery'))} /></Field>
@@ -374,9 +397,9 @@ function LogEntries({ p, logs, checklistId }: { p: SecProps & { canWork: boolean
   return (
     <div className="stack" style={{ gap: 8 }}>
       {logs.map((l) => (
-        <div key={l.id} className="row" style={{ alignItems: 'flex-start', borderBottom: '1px solid var(--border)', paddingBottom: 6 }}>
+        <div key={l.id} className={`row ${l.autofilled === 1 ? 'auto-row' : ''}`} title={l.autofilled === 1 ? 'Drafted by the auto-fill from case facts: check it, tick "Include in report" if it belongs in the final report' : undefined} style={{ alignItems: 'flex-start', borderBottom: '1px solid var(--border)', paddingBottom: 6 }}>
           <span className="mono small" style={{ minWidth: 86 }}>{l.date}</span>
-          <div style={{ flex: 1 }}><div>{l.description}</div>{l.finding && <div className="small"><b>Finding:</b> {l.finding}</div>}<div className="small muted">{l.actor_name}{l.checklist_id && !checklistId ? ` · ${l.checklist_id}` : ''}</div></div>
+          <div style={{ flex: 1 }}><div>{l.description}</div>{l.finding && <div className="small"><b>Finding:</b> {l.finding}</div>}<div className="small muted">{l.actor === 'system' ? 'System (auto-fill draft)' : l.actor_name}{l.checklist_id && !checklistId ? ` · ${l.checklist_id}` : ''}</div></div>
           <label className="check small"><input type="checkbox" disabled={!p.canWork} checked={l.include_in_report} onChange={(e) => act(() => api(`/cases/${c.id}/log/${l.id}`, { method: 'PUT', body: { include_in_report: e.target.checked } }), 'Updated')} />Include in final report</label>
         </div>
       ))}
@@ -394,7 +417,7 @@ function LogEntries({ p, logs, checklistId }: { p: SecProps & { canWork: boolean
 }
 
 export const DiarySection = (p: SecProps & { canWork: boolean }) => (
-  <Card title="Diary of activity log (chronological, FR-CASE-055)"><LogEntries p={p} logs={p.full.activityLog} /></Card>
+  <Card title="Diary of activity log (chronological, FR-CASE-055)" actions={<CheckAuto p={p} rows={['activity_log']} />}><LogEntries p={p} logs={p.full.activityLog} /></Card>
 )
 
 export function EvidenceSection(p: SecProps & { canWork: boolean }) {
