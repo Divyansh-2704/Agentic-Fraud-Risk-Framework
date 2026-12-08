@@ -49,9 +49,9 @@ test('the manager previews and applies Rebalance: equal totals and an even High 
   for (const p of ['High', 'Medium', 'Low']) expect(spread(loads.map((l) => l.filter((a: any) => a.priority === p).length)), p).toBeLessThanOrEqual(1)
 })
 
-test('the alert page shows the AI recommendation panel in place of the old placeholder', async ({ page }) => {
+test('the alert page shows the AI analysis panel in place of the old placeholder', async ({ page }) => {
   await openAs(page, 'u-aisha', '/alerts/ALT-TC-A01')
-  const rail = page.getByLabel('AI recommendation')
+  const rail = page.getByLabel('AI analysis')
   await expect(rail).toContainText('Recommend only')
   await expect(rail).toContainText('switched off') // AI_AGENT_DISABLED in the UI test server
   await expect(main(page)).not.toContainText('AI assist')

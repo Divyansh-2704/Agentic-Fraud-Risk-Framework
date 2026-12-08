@@ -355,3 +355,32 @@ tr.auto td:first-child { box-shadow: inset 3px 0 0 var(--auto-border); }
 .timeline li.mine { background: var(--orange-50); border-radius: 0 6px 6px 0; padding-top: 6px; padding-right: 8px; }
 .timeline li.mine::before { border-color: var(--orange-deep); background: var(--orange); top: 8px; }
 .trail-key { display: inline-block; width: 12px; height: 12px; border-radius: 3px; background: var(--orange-50); border: 1px solid var(--orange); vertical-align: -1px; }
+
+/* AI analysis: short table on the alert page, full detail in a side drawer */
+.nowrap { white-space: nowrap; }
+.ai-table { font-size: 12.5px; }
+.ai-table th { padding: 8px 10px; }
+.ai-table td { padding: 8px 10px; }
+.ai-details-row td { background: var(--orange-50); border-bottom: 0; }
+.ai-facts { table-layout: fixed; border: 1px solid var(--border); border-radius: 6px; }
+.ai-facts td { border-bottom: 1px solid #eef0f8; overflow-wrap: anywhere; }
+.ai-facts tr.ai-head th { background: var(--blue-50); white-space: normal; }
+.ai-reason-inline { font-weight: 600; color: var(--navy-900); font-size: 13px; }
+.ai-reason { margin: 0; color: var(--text); font-size: 13px; font-weight: 600; }
+.ai-flag { display: inline-block; font-size: 11.5px; font-weight: 600; border-radius: 999px; padding: 2px 8px; margin: 2px 6px 2px 0; white-space: nowrap; max-width: 100%; overflow: hidden; text-overflow: ellipsis; vertical-align: middle; }
+.ai-flag.fraud { background: #fdecec; color: var(--red); }
+.ai-flag.fp { background: #e8f6ee; color: var(--ok); }
+.ai-dir { font-weight: 600; font-size: 12px; }
+.ai-dir.red { color: var(--red); }
+.ai-dir.ok { color: var(--ok); }
+.ai-dir.grey { color: var(--muted, #6b6f86); }
+.ai-match { font-size: 11.5px; font-weight: 600; }
+.ai-match.ok { color: var(--ok); }
+.ai-match.diff { color: var(--red); }
+.ai-ev { border: 1px solid var(--border); border-left: 3px solid var(--border); border-radius: 6px; padding: 8px 10px; }
+.ai-ev.red { border-left-color: var(--red); }
+.ai-ev.ok { border-left-color: var(--ok); }
+.drawer-back { position: fixed; inset: 0; background: rgba(17, 17, 33, .32); z-index: 100; display: flex; justify-content: flex-end; }
+.drawer { background: #fff; width: min(600px, 100%); height: 100%; display: flex; flex-direction: column; box-shadow: -12px 0 40px rgba(17, 17, 33, .22); border-left: 4px solid var(--orange); animation: drawer-in .18s ease-out; }
+.drawer-body { padding: 16px 18px; overflow: auto; flex: 1; }
+@keyframes drawer-in { from { transform: translateX(40px); opacity: .4; } to { transform: none; opacity: 1; } }

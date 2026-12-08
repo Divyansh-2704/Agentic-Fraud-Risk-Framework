@@ -53,7 +53,7 @@ test('alert page: each section opens on its own, actions stay visible, list coll
   await openAs(page, 'u-aisha', '/alerts/ALT-TC-A01')
   const customer = main(page).locator('#customer')
   await expect(customer).toBeHidden()
-  await expect(main(page).locator('#ai')).toBeVisible() // opens on AI recommendation
+  await expect(main(page).locator('#ai')).toBeVisible() // opens on AI analysis
   await expect(main(page).locator('.rail')).toContainText('Actions')
   await alertSection(page, 'Customer')
   await expect(customer).toBeVisible()

@@ -185,7 +185,7 @@ The seed drives every case through the **same services the API uses**, so the au
 
 - **Sidebar.** The button next to the logo collapses the sidebar to a strip of icons (hover for the name). Each group heading (Overview, Stage A, Stage B, Insight, AI agents, Admin, Appendix) folds open or closed. The browser remembers both choices.
 - **Appendix.** Reference pages: **Process map** and **Who does what** (the roles and what each one can do).
-- **Alert and case pages.** The left list opens one section at a time (AI recommendation, Alert record, Customer, Transactions, ...). The **Actions** panel stays on the right on every section. The **Sections** button hides the list; switching sections keeps unsaved edits. Group headings (Assessment, Customer, Work, Record on alerts; Fraud Ops, Investigation, Record on cases) are amber labels with a divider line, so they never look like a clickable section. A heading folds or opens its group and shows its item count when folded. The open section always stays listed. The browser remembers folded groups.
+- **Alert and case pages.** The left list opens one section at a time (AI analysis, Alert record, Customer, Transactions, ...). The **Actions** panel stays on the right on every section. The **Sections** button hides the list; switching sections keeps unsaved edits. Group headings (Assessment, Customer, Work, Record on alerts; Fraud Ops, Investigation, Record on cases) are amber labels with a divider line, so they never look like a clickable section. A heading folds or opens its group and shows its item count when folded. The open section always stays listed. The browser remembers folded groups.
 - **Pre-populated emails** on the alert page are bordered amber buttons, so they stand out from the other actions.
 
 ## Employee activity (super user)
@@ -238,7 +238,14 @@ For every new alert, the agent recommends **Confirmed Fraud**, **False Positive*
 3. **Fails closed:** if masking is unavailable, or any known real value is still in the masked JSON, nothing is sent.
 4. The masked JSON goes to **Claude through the Anthropic API** (official `@anthropic-ai/sdk`; default model `claude-opus-5-5` at effort `medium`, both set under Configuration) with the answer's JSON schema enforced (structured outputs). The SDK retries rate limits, overload and connection errors twice; an empty or cut-off answer is asked for once more. If Claude declines a request (refusal), the API's **server-side refusal fallback** answers on its fallback model and the result says so. Errors are shown in plain words (rejected key, credit balance, unknown model...). Answers that break a rule the schema cannot express (e.g. confidence 0-100) get one repair attempt.
 5. **Grounding:** every evidence item must cite record IDs or field paths that exist in the data; a Confirmed Fraud / False Positive without two verified, non-weak supporting items is downgraded to Inconclusive.
-6. Placeholders are swapped back to real values for the analyst only. The alert page shows the verdict, evidence with sources, gaps, next steps and a draft rationale, plus **What the model saw** (the masked request and answer, for audit). The queue has an **AI verdict** column.
+6. Placeholders are swapped back to real values for the analyst only. The queue has an **AI verdict** column.
+
+**On the alert page it is kept short.** The **AI analysis** section (first in the Sections list) shows:
+- a key-facts table: Alert ID, alert details, fraud type (the AI's suggestion, with the alert's typology under it), AI verdict and confidence, customer, amount, analyst, and the analyst's decision marked **Agrees with AI** or **Differs from AI**;
+- a **Details** line: the strongest evidence for the verdict in one line, plus up to two red-flag (▲) or mitigating (▼) chips;
+- **Key evidence**: the four strongest points, one line each, with the direction and weight.
+
+Long text is cut at a word boundary; hover shows it in full. **View full analysis** opens a side drawer with the summary and tabs for Evidence (all points with sources), Flags & gaps, Next steps, Draft rationale (with Copy) and **What the model saw** (the masked request and answer, for audit). The **AI analysis** box in the Actions rail shows only the verdict, confidence and the one-line reason, with **Full analysis** and **Re-analyse**. The short view is built from the model's existing answer, so no extra LLM call or re-analysis is needed.
 
 The agent only recommends: the analyst still decides, and maker-checker is unchanged. Runs are logged to `agent_runs`; results live in `ai_analyses`. Tests never call a real LLM (`AI_AGENT_DISABLED=1`); `server/test/ai.test.ts` uses mock services, and `MASKING_IT=1 npx vitest run test/masking-integration.test.ts` runs every seeded alert through the real Presidio service and checks that no real value reaches the (mock) LLM.
 
