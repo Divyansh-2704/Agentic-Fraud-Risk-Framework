@@ -115,6 +115,26 @@ export function Modal({ title, onClose, children, footer, wide }: { title: React
   )
 }
 
+/** Panel that slides in from the right over the page; Escape, the ✕ or a click on the dimmed area closes it. */
+export function Drawer({ title, label, onClose, children, footer }: { title: ReactNode; label: string; onClose: () => void; children: ReactNode; footer?: ReactNode }) {
+  const close = useRef(onClose)
+  close.current = onClose
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') { e.stopPropagation(); close.current() } }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [])
+  return (
+    <div className="drawer-back" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
+      <aside className="drawer" role="dialog" aria-modal aria-label={label}>
+        <div className="modal-head"><h2>{title}</h2><button className="btn btn-ghost btn-sm" onClick={onClose} aria-label="Close">✕</button></div>
+        <div className="drawer-body">{children}</div>
+        {footer && <div className="modal-foot">{footer}</div>}
+      </aside>
+    </div>
+  )
+}
+
 export const Empty = ({ children }: { children: ReactNode }) => <div className="empty">{children}</div>
 export const Loading = () => <div className="empty">Loading…</div>
 export const ErrorBox = ({ error }: { error: any }) => <div className="alert-box error">{error?.message ?? String(error)}</div>

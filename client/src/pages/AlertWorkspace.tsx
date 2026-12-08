@@ -36,7 +36,7 @@ export function AlertWorkspace() {
       </div>
       <div className={`ws${navCollapsed ? ' sp-collapsed' : ''}`}>
         <SectionNav label="Alert sections" active={sec} onSelect={setSec} collapsed={navCollapsed} onToggle={() => setNavCollapsed(!navCollapsed)} sections={[
-          { id: 'ai', label: 'AI recommendation', group: 'Assessment' }, { id: 'alert', label: 'Alert record', group: 'Assessment' },
+          { id: 'ai', label: 'AI analysis', group: 'Assessment' }, { id: 'alert', label: 'Alert record', group: 'Assessment' },
           { id: 'customer', label: 'Customer', group: 'Customer' }, { id: 'history', label: 'Previous alerts', group: 'Customer', badge: d.history.length || undefined },
           { id: 'txns', label: 'Transactions (3 months)', group: 'Customer', badge: d.transactions.length || undefined }, { id: 'accounts', label: 'Other accounts', group: 'Customer', badge: d.otherAccounts.length || undefined },
           { id: 'steps', label: 'Precautionary steps', group: 'Work' }, { id: 'notes', label: 'Notes & references', group: 'Work' },
@@ -46,7 +46,7 @@ export function AlertWorkspace() {
           {a.dq_exceptions.length > 0 && <div className="alert-box warn"><b>Data quality exception:</b> missing {a.dq_exceptions.join(', ')} (FR-ALT-03)</div>}
           {d.sameCustomerOpen.length > 0 && <div className="alert-box info">{d.sameCustomerOpen.length} other open alert(s) for this customer: {d.sameCustomerOpen.map((x: any) => <Link key={x.id} to={`/alerts/${x.id}`} className="mono" style={{ marginRight: 8 }}>{x.id}</Link>)}. You can decide them together (FR-ALT-011).</div>}
           {/* One section at a time; inactive ones stay mounted (hidden) so unsaved edits survive a tab switch. */}
-          <div hidden={sec !== 'ai'}><AiVerdictCard alertId={a.id} fallback={<Card title="AI recommendation" id="ai"><div className="muted">No AI recommendation for this alert yet. The AI panel on the right shows its status and lets you run the analysis.</div></Card>} /></div>
+          <div hidden={sec !== 'ai'}><AiVerdictCard alert={a} fallback={<Card title="AI analysis" id="ai"><div className="muted">No AI analysis for this alert yet. The AI panel on the right shows its status and lets you run the analysis.</div></Card>} /></div>
           <div hidden={sec !== 'alert'}><AlertRecord d={d} /></div>
           <div hidden={sec !== 'customer'}>
             <Card title="Customer" id="customer">
