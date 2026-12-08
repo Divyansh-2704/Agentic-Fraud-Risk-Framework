@@ -206,7 +206,7 @@ export async function alertWorkspace(u: User, id: string) {
     actions: (await all('SELECT * FROM alert_actions WHERE alert_id = ? ORDER BY id', id)).map((r) => ({ ...r, selected: !!r.selected, prefilled: !!r.prefilled, vals: json(r.vals, {}) })),
     events: (await all('SELECT * FROM alert_events WHERE alert_id = ? ORDER BY ts DESC, id DESC', id)).map((e) => ({ ...e, actor_name: userName(e.actor) ?? e.actor })),
     emails: await all("SELECT * FROM outbox WHERE related_type = 'alert' AND related_id = ? ORDER BY ts DESC, id DESC", id),
-    evidence: await all('SELECT * FROM evidence WHERE alert_id = ? ORDER BY uploaded_at DESC', id),
+    evidence: (await all('SELECT * FROM evidence WHERE alert_id = ? AND removed_at IS NULL ORDER BY uploaded_at DESC, id DESC', id)).map((e) => ({ ...e, uploaded_by_name: userName(e.uploaded_by) ?? e.uploaded_by })),
     // Colleagues who can work this alert (department role + entity): the re-assign and manager-assignment lists.
     analysts: eligibleAnalysts(a.dept, a.entity).map((x) => ({ id: x.id, name: x.name })),
   }

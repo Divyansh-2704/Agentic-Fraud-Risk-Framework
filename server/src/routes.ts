@@ -154,6 +154,7 @@ export function createApp() {
     res.send(buf)
   }))
 
+  app.post('/api/evidence/:id/remove', h((req) => C.removeEvidence(req.user, Number(req.params.id), req.body?.reason)))
   app.get('/api/evidence/:id/download', h(async (req, res) => {
     const id = Number(req.params.id)
     if (!Number.isInteger(id)) throw notFound('No such evidence item.')

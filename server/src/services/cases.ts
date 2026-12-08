@@ -163,7 +163,7 @@ export async function getCaseFull(u: User, id: string) {
     parties: (await all('SELECT * FROM case_parties WHERE case_id = ? ORDER BY id', id)).map((p) => ({ ...p, details: json(p.details, {}), suspect: !!p.suspect, blacklist: !!p.blacklist })),
     checklist,
     activityLog: (await all('SELECT * FROM activity_log WHERE case_id = ? ORDER BY date, id', id)).map((l) => ({ ...l, include_in_report: !!l.include_in_report, actor_name: userName(l.actor) })),
-    evidence: (await all('SELECT * FROM evidence WHERE case_id = ? OR (alert_id IS NOT NULL AND alert_id = ?) ORDER BY uploaded_at DESC, id DESC', id, c.alert_id ?? '__none__')).map((e) => ({ ...e, uploaded_by_name: userName(e.uploaded_by) ?? e.uploaded_by })),
+    evidence: (await all('SELECT * FROM evidence WHERE (case_id = ? OR (alert_id IS NOT NULL AND alert_id = ?)) AND removed_at IS NULL ORDER BY uploaded_at DESC, id DESC', id, c.alert_id ?? '__none__')).map((e) => ({ ...e, uploaded_by_name: userName(e.uploaded_by) ?? e.uploaded_by })),
     audit: audit.filter((a) => a.action !== 'Edited'),
     diffs: audit.filter((a) => a.changes),
     investigators: (await all('SELECT * FROM case_investigators WHERE case_id = ? ORDER BY stage, role, user_id', id)).map((i) => ({ ...i, done: !!i.done, name: userName(i.user_id) })),
@@ -594,6 +594,37 @@ export async function addEvidence(u: User, target: { caseId?: string; alertId?: 
       size, mime: e.mime ?? 'application/octet-stream', path, checklist_id: e.checklist_id ?? null, source: e.maktabaRef ? 'Maktaba' : 'Upload', uploaded_by: u.id, uploaded_at: nowIso(),
     })
   })
+  return { ok: true }
+}
+
+/**
+ * Take back a wrong upload. Only the person who added the document, only while the alert or case is still open, and
+ * never a system document (final report, emails). The row is kept (soft-removed) and the removal is logged.
+ */
+export async function removeEvidence(u: User, id: number, reason?: string) {
+  const e = Number.isInteger(id) ? await get('SELECT * FROM evidence WHERE id = ?', id) : null
+  if (!e || e.removed_at) throw notFound('No such evidence item.')
+  if (e.source === 'System') throw bad('System documents (final report, emails) cannot be removed.')
+  if (e.uploaded_by !== u.id) throw forbidden('Only the person who added a document can remove it.')
+  const note = reason?.trim() || null
+  const stamp = { removed_by: u.id, removed_at: nowIso(), removed_reason: note }
+  if (e.case_id) {
+    const c = await loadCase(e.case_id)
+    if (c.frozen) throw bad('The case is closed and frozen: its evidence can no longer be removed.')
+    await tx(async () => {
+      await update('evidence', 'id', id, stamp)
+      await audit(c.id, u.id, `Evidence removed: ${e.name} (${e.folder})`, c.status, c.status, note)
+    })
+  } else {
+    const a = await get('SELECT * FROM alerts WHERE id = ?', e.alert_id)
+    if (!a) throw notFound('Alert not found')
+    if (!canSeeAlert(u, a)) throw forbidden('Chinese wall: you cannot view this alert.')
+    if (a.status === 'Closed') throw bad('The alert is closed: its evidence can no longer be removed.')
+    await tx(async () => {
+      await update('evidence', 'id', id, stamp)
+      await insert('alert_events', { alert_id: a.id, ts: nowIso(), actor: u.id, action: `Evidence removed: ${e.name} (${e.folder})`, from_status: a.status, to_status: a.status, comment: note })
+    })
+  }
   return { ok: true }
 }
 

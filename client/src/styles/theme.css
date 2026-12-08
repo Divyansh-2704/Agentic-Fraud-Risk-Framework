@@ -363,7 +363,10 @@ tr.auto td:first-child { box-shadow: inset 3px 0 0 var(--auto-border); }
 .ai-table td { padding: 8px 10px; }
 .ai-details-row td { background: var(--orange-50); border-bottom: 0; }
 .ai-facts { table-layout: fixed; border: 1px solid var(--border); border-radius: 6px; }
-.ai-facts td { border-bottom: 1px solid #eef0f8; overflow-wrap: anywhere; }
+.ai-facts td { border-bottom: 1px solid #eef0f8; overflow-wrap: break-word; } /* whole words wrap; only an over-long token (IBAN, ID) is split */
+.ai-facts .badge, .ai-table .badge { white-space: normal; max-width: 100%; line-height: 1.3; } /* "Confirmed Fraud" wraps inside a narrow column instead of spilling out */
+.ai-table .ai-dir { white-space: normal; }
+.risk-l1 td { background: var(--blue-50); }
 .ai-facts tr.ai-head th { background: var(--blue-50); white-space: normal; }
 .ai-reason-inline { font-weight: 600; color: var(--navy-900); font-size: 13px; }
 .ai-reason { margin: 0; color: var(--text); font-size: 13px; font-weight: 600; }
@@ -384,3 +387,11 @@ tr.auto td:first-child { box-shadow: inset 3px 0 0 var(--auto-border); }
 .drawer { background: #fff; width: min(600px, 100%); height: 100%; display: flex; flex-direction: column; box-shadow: -12px 0 40px rgba(17, 17, 33, .22); border-left: 4px solid var(--orange); animation: drawer-in .18s ease-out; }
 .drawer-body { padding: 16px 18px; overflow: auto; flex: 1; }
 @keyframes drawer-in { from { transform: translateX(40px); opacity: .4; } to { transform: none; opacity: 1; } }
+
+/* Evidence: files picked but not uploaded yet, each removable */
+.pending-files { background: #fff; border: 1px dashed var(--orange); border-radius: 8px; padding: 10px 12px; }
+.pending-files ul { list-style: none; margin: 8px 0; padding: 0; }
+.pending-files li { display: flex; align-items: center; gap: 10px; padding: 6px 0; border-bottom: 1px solid #eef0f8; }
+.pending-files li:last-child { border-bottom: 0; }
+.pending-files .pf-name { font-weight: 600; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 45%; }
+.pending-files .pf-remove { margin-left: auto; color: var(--red); }
