@@ -88,6 +88,9 @@ ALTER TABLE case_transactions ADD COLUMN IF NOT EXISTS autofilled INTEGER DEFAUL
 ALTER TABLE case_parties ADD COLUMN IF NOT EXISTS autofilled INTEGER DEFAULT 0;
 ALTER TABLE activity_log ADD COLUMN IF NOT EXISTS autofilled INTEGER DEFAULT 0;
 ALTER TABLE outbox ADD COLUMN IF NOT EXISTS sent_by TEXT;
+ALTER TABLE evidence ADD COLUMN IF NOT EXISTS removed_by TEXT;
+ALTER TABLE evidence ADD COLUMN IF NOT EXISTS removed_at TEXT;
+ALTER TABLE evidence ADD COLUMN IF NOT EXISTS removed_reason TEXT;
 CREATE INDEX IF NOT EXISTS ix_alert_events_actor ON alert_events(actor);
 CREATE INDEX IF NOT EXISTS ix_audit_actor ON audit_trail(actor);
 CREATE INDEX IF NOT EXISTS ix_outbox_related ON outbox(related_id);

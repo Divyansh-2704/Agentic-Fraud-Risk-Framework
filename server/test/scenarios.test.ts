@@ -216,6 +216,17 @@ describe('UAT issues log: fixes', () => {
     expect(r205.lastDecisionAt).toBeTruthy()
   })
 
+  it('cases by risk category: the L2 breakdown adds up to each L1', async () => {
+    const { dashboard } = await import('../src/services/dashboard.js')
+    const d = await dashboard(U('u-super'), {})
+    expect(d.casesByRiskL2.length).toBeGreaterThan(d.casesByRisk.length - 1) // at least one L2 per L1
+    for (const l1 of d.casesByRisk) {
+      const l2 = d.casesByRiskL2.filter((x: any) => x.l1 === l1.name)
+      expect(l2.length, l1.name).toBeGreaterThan(0)
+      expect(l2.reduce((s: number, x: any) => s + x.value, 0), l1.name).toBe(l1.value)
+    }
+  })
+
   it('issue 6: re-scheduled alerts show "Re-scheduled alert: <customer>" on the calendar', async () => {
     const cal = await C.calendar(U('u-super'))
     const item = cal.find((x: any) => x.kind === 'Re-scheduled alert')

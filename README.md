@@ -84,7 +84,7 @@ The script checks the PostgreSQL connection, type-checks, runs both suites below
 
 | Suite | Tests | Covers |
 |---|---|---|
-| Server (Vitest, `server/test`) | 170 | 23 workflow-rule tests; 9 API end-to-end tests (alert to closed case, recovery, re-open); scenario-pack tests (every scenario's start state and outcome, plus the UAT issues-log fixes); allocation, AI agent, case auto-fill and employee-activity tests |
+| Server (Vitest, `server/test`) | 174 | 23 workflow-rule tests; 9 API end-to-end tests (alert to closed case, recovery, re-open); scenario-pack tests (every scenario's start state and outcome, plus the UAT issues-log fixes); allocation, AI agent, case auto-fill and employee-activity and evidence-removal tests |
 | UI (Playwright + Chromium, `e2e-ui/`) | 88 | Every scenario's **Start** button opens the right record in the right state; TC-A01 and TC-A02 end to end through the screens; one check per issue in the UAT issues log; allocation, AI panel, auto-fill, collapsible navigation and Employee activity |
 
 The UI tests start their own API and UI on ports 4100 and 5273, so they can run while `npm run dev` is open.
@@ -139,7 +139,7 @@ Use the selector in the top right to switch user. Login is a demo `X-User` heade
 | 6 · Joint & Whistleblower | Joint investigation panel, Whistleblower list | The lead submits only when every co-investigator has finished. Whistleblower cases skip Fraud Ops and go to HR/Governance |
 | 7 · Post-closure | Post-closure board, case post-closure tab | Final report emailed and saved, case frozen. Tasks for Op Risk Event, STR, Generic and Non-Generic issues each need a reference. Recovery is maker-checker. Super user can re-open or disable |
 | 8 · AI agent map | **Agent hub**, AI-assist slots on each screen | All 12 agents are registered with their stage, autonomy, phase and planned tool calls. **No agents run yet** (see below) |
-| BRD 4.2 / 5.13 / 5.15 | Landing KPIs, Dashboards, Calendar | KPI filters, fuzzy and global search, Excel export, TAT per actor excluding weekends and holidays, rule precision for DSP feedback, reminder emails 10 days ahead |
+| BRD 4.2 / 5.13 / 5.15 | Landing KPIs, Dashboards, Calendar | KPI filters, fuzzy and global search, Excel export, TAT per actor excluding weekends and holidays, rule precision for DSP feedback (full width), cases by risk category with an L1 → L2 drill-down (click a bar; the Tables view and Excel export list both levels), reminder emails 10 days ahead |
 
 **Cross-cutting rules:**
 - Chinese wall: entity-level access, Fraud Ops cannot see whistleblower cases, FP&I can view all alerts.
@@ -187,6 +187,7 @@ The seed drives every case through the **same services the API uses**, so the au
 - **Appendix.** Reference pages: **Process map** and **Who does what** (the roles and what each one can do).
 - **Alert and case pages.** The left list opens one section at a time (AI analysis, Alert record, Customer, Transactions, ...). The **Actions** panel stays on the right on every section. The **Sections** button hides the list; switching sections keeps unsaved edits. Group headings (Assessment, Customer, Work, Record on alerts; Fraud Ops, Investigation, Record on cases) are amber labels with a divider line, so they never look like a clickable section. A heading folds or opens its group and shows its item count when folded. The open section always stays listed. The browser remembers folded groups.
 - **Pre-populated emails** on the alert page are bordered amber buttons, so they stand out from the other actions.
+- **Evidence uploads.** Picked files first wait in a **Ready to upload** list (several at once), where each can be removed, and go in only on **Upload**. After upload, the person who added a document can still **Remove** it while the alert or case is open (not closed or frozen), with an optional reason. System documents (final report, emails) cannot be removed. The row is kept with who removed it and when, and the removal shows in the alert's activity log or the case's audit trail (`POST /api/evidence/:id/remove`).
 
 ## Employee activity (super user)
 

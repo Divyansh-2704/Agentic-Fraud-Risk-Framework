@@ -13,6 +13,7 @@ const ALERT_SECTIONS = ['ai', 'alert', 'customer', 'history', 'txns', 'accounts'
 export function AlertWorkspace() {
   const { id } = useParams()
   const ws = useApi<any>(`/alerts/${id}`)
+  const me = useMe()
   const meta = useApi<any>('/meta')
   const [sec, setSec] = useState(() => (ALERT_SECTIONS.includes(window.location.hash.slice(1)) ? window.location.hash.slice(1) : 'ai'))
   const [navCollapsed, setNavCollapsed] = useStored<boolean>('ws.sections.collapsed', false)
@@ -85,7 +86,7 @@ export function AlertWorkspace() {
           <div hidden={sec !== 'notes'}><NotesCard d={d} /></div>
           <div hidden={sec !== 'evidence'}>
             <Card title="Evidence" id="evidence">
-              <EvidenceList items={d.evidence} />
+              <EvidenceList items={d.evidence} canRemove={(e) => a.status !== 'Closed' && e.uploaded_by === me.id && e.source !== 'System'} />
               {a.status !== 'Closed' && a.assigned_to && <EvidenceUpload path={`/alerts/${a.id}/evidence`} />}
             </Card>
           </div>
@@ -188,12 +189,29 @@ function NotesCard({ d }: { d: any }) {
   )
 }
 
-export function EvidenceList({ items }: { items: any[] }) {
+/** Attached documents. Where `canRemove` allows (own upload, record still open), a wrong file can be taken back. */
+export function EvidenceList({ items, canRemove }: { items: any[]; canRemove?: (e: any) => boolean }) {
+  const act = useAct()
+  const [removing, setRemoving] = useState<any>(null)
+  const [reason, setReason] = useState('')
   if (!items.length) return <div className="muted small">No documents attached.</div>
+  const anyRemovable = !!canRemove && items.some(canRemove)
+  const close = () => { setRemoving(null); setReason('') }
   return (
-    <table className="tbl"><thead><tr><th>Folder</th><th>Document</th><th>Source</th><th>Uploaded</th></tr></thead>
-      <tbody>{items.map((e) => <tr key={e.id}><td>{e.folder}</td><td>{e.path ? <a href="#" onClick={(ev) => { ev.preventDefault(); import('../api').then((m) => m.download(`/evidence/${e.id}/download`, e.name)) }}>{e.name}</a> : e.name}{e.checklist_id && <div className="small muted">Checklist {e.checklist_id}</div>}</td><td><Badge tone={e.source === 'Maktaba' ? 'orange' : e.source === 'System' ? 'solid' : 'outline'}>{e.source}</Badge></td><td className="small">{fmtDateTime(e.uploaded_at)}<div className="muted">{e.uploaded_by_name ?? e.uploaded_by}</div></td></tr>)}</tbody>
+    <>
+    <table className="tbl"><thead><tr><th>Folder</th><th>Document</th><th>Source</th><th>Uploaded</th>{anyRemovable && <th aria-label="Remove" />}</tr></thead>
+      <tbody>{items.map((e) => <tr key={e.id}><td>{e.folder}</td><td>{e.path ? <a href="#" onClick={(ev) => { ev.preventDefault(); import('../api').then((m) => m.download(`/evidence/${e.id}/download`, e.name)) }}>{e.name}</a> : e.name}{e.checklist_id && <div className="small muted">Checklist {e.checklist_id}</div>}</td><td><Badge tone={e.source === 'Maktaba' ? 'orange' : e.source === 'System' ? 'solid' : 'outline'}>{e.source}</Badge></td><td className="small">{fmtDateTime(e.uploaded_at)}<div className="muted">{e.uploaded_by_name ?? e.uploaded_by}</div></td>{anyRemovable && <td className="nowrap">{canRemove!(e) && <button type="button" className="btn btn-sm btn-danger" aria-label={`Remove ${e.name}`} onClick={() => setRemoving(e)}>✕ Remove</button>}</td>}</tr>)}</tbody>
     </table>
+    {removing && (
+      <Modal title="Remove this document?" onClose={close} footer={<><button className="btn" onClick={close}>Keep it</button><button className="btn btn-danger" onClick={async () => { const ok = await act(() => api(`/evidence/${removing.id}/remove`, { method: 'POST', body: { reason } }), `Removed ${removing.name}`); if (ok !== undefined) close() }}>Remove document</button></>}>
+        <div className="stack">
+          <div><b>{removing.name}</b> <span className="small muted">· {removing.folder}</span></div>
+          <div className="small muted">It is taken off this record. The removal is kept in the activity log with your name and the time.</div>
+          <Field label="Reason (optional)"><textarea className="input" rows={2} value={reason} placeholder="e.g. Wrong file selected" onChange={(ev) => setReason(ev.target.value)} /></Field>
+        </div>
+      </Modal>
+    )}
+    </>
   )
 }
 

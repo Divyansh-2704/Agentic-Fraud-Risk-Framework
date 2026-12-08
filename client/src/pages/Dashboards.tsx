@@ -67,29 +67,27 @@ export function Dashboards() {
             <Panel title="Average business hours spent per stage (TAT per actor, FR-CASE-0141)" view={view} rows={d.tatByStage} cols={[['stage', 'Stage'], ['avgHours', 'Avg hours'], ['count', 'Transitions']]} name="tat-stage">
               <HBar data={d.tatByStage.map((s: any) => ({ name: s.stage, value: s.avgHours }))} fill={C.b} unit=" h" />
             </Panel>
-            <Panel title="Cases by risk category (L1)" view={view} rows={d.casesByRisk} cols={[['name', 'Risk category'], ['value', 'Cases']]} name="cases-risk">
-              <HBar data={d.casesByRisk} fill={C.a} />
-            </Panel>
+            <RiskPanel view={view} l1Rows={d.casesByRisk} l2Rows={d.casesByRiskL2} />
           </div>
+          <Card title="Rule precision: feedback to DSP" pad={false} actions={<button className="btn btn-sm" onClick={() => exportXlsx(d.rulePrecision, 'rule-precision')}>Export</button>}>
+            <div className="table-wrap"><table className="tbl"><thead><tr><th>Rule</th><th>Closed</th><th>Fraud</th><th>False +ve</th><th title="Closed in the last 7 days (of which false positive)">Last 7 days</th><th>Last decision</th><th style={{ minWidth: 150 }}>Precision</th></tr></thead>
+              <tbody>{d.rulePrecision.map((r: any) => <tr key={r.rule}><td><span className="mono small">{r.rule}</span><div className="small muted">{r.name}</div></td><td>{r.closed}</td><td>{r.fraud}</td><td>{r.fp}</td><td className="small">{r.closed7d ? <>{r.closed7d} closed<div className="muted">{r.fp7d} false +ve</div></> : <span className="muted">–</span>}</td><td className="small">{fmtDateTime(r.lastDecisionAt)}</td><td><Meter pct={r.precision} /></td></tr>)}</tbody></table></div>
+            <div className="small muted" style={{ padding: '8px 12px' }}>Use the date filter above to compare periods; "Last 7 days" shows how recent decisions moved each rule.</div>
+          </Card>
           <div className="grid g2">
-            <Card title="Rule precision: feedback to DSP" pad={false} actions={<button className="btn btn-sm" onClick={() => exportXlsx(d.rulePrecision, 'rule-precision')}>Export</button>}>
-              <table className="tbl"><thead><tr><th>Rule</th><th>Closed</th><th>Fraud</th><th>False +ve</th><th title="Closed in the last 7 days (of which false positive)">Last 7 days</th><th>Last decision</th><th style={{ width: 140 }}>Precision</th></tr></thead>
-                <tbody>{d.rulePrecision.map((r: any) => <tr key={r.rule}><td><span className="mono small">{r.rule}</span><div className="small muted">{r.name}</div></td><td>{r.closed}</td><td>{r.fraud}</td><td>{r.fp}</td><td className="small">{r.closed7d ? <>{r.closed7d} closed<div className="muted">{r.fp7d} false +ve</div></> : <span className="muted">–</span>}</td><td className="small">{fmtDateTime(r.lastDecisionAt)}</td><td><Meter pct={r.precision} /></td></tr>)}</tbody></table>
-              <div className="small muted" style={{ padding: '8px 12px' }}>Use the date filter above to compare periods; "Last 7 days" shows how recent decisions moved each rule.</div>
-            </Card>
             <Card title="TAT per actor (business hours)" pad={false} actions={<button className="btn btn-sm" onClick={() => exportXlsx(d.tatByActor, 'tat-by-actor')}>Export</button>}>
               <table className="tbl"><thead><tr><th>Actor</th><th>Actions</th><th>Avg hours per stage</th></tr></thead>
                 <tbody>{d.tatByActor.map((r: any) => <tr key={r.actor}><td>{r.actor}</td><td>{r.actions}</td><td>{r.avgHours}</td></tr>)}</tbody></table>
             </Card>
+            <Card title="Open workload by user" pad={false}>
+              <table className="tbl"><thead><tr><th>User</th><th>Alerts</th><th>Cases</th></tr></thead><tbody>{d.workload.map((w: any) => <tr key={w.user}><td>{w.user}</td><td>{w.alerts}</td><td>{w.cases}</td></tr>)}</tbody></table>
+            </Card>
           </div>
-          <div className="grid g3">
+          <div className="grid g2">
             <Card title="Prevention MI (FR-ALT-055)">
               <dl className="kv"><dt>Held now</dt><dd>{d.preventionMi.held}</dd><dt>SLA breached</dt><dd style={{ color: 'var(--red)' }}>{d.preventionMi.breached}</dd><dt>Avg time to decide</dt><dd>{d.preventionMi.avgDecisionMin} min</dd>
                 {d.preventionMi.colour.map((c: any) => <Fragment key={c.name}><dt>Code {c.name}</dt><dd>{c.value}</dd></Fragment>)}
                 {d.preventionMi.decided.map((c: any) => <Fragment key={`d-${c.name}`}><dt>Decided: {c.name}</dt><dd>{c.value}</dd></Fragment>)}</dl>
-            </Card>
-            <Card title="Open workload by user" pad={false}>
-              <table className="tbl"><thead><tr><th>User</th><th>Alerts</th><th>Cases</th></tr></thead><tbody>{d.workload.map((w: any) => <tr key={w.user}><td>{w.user}</td><td>{w.alerts}</td><td>{w.cases}</td></tr>)}</tbody></table>
             </Card>
             <Card title="Pending & overdue (FR-CASE-0146)" pad={false}>
               <table className="tbl"><thead><tr><th>Alert</th><th>Customer</th><th>Overdue</th></tr></thead>
@@ -116,15 +114,44 @@ function Panel({ title, view, rows, cols, name, children, onRow }: { title: stri
   )
 }
 
+/** Cases by risk category: L1 bars; click one to see its L2 sub-categories. The table view lists both levels. */
+function RiskPanel({ view, l1Rows, l2Rows }: { view: 'chart' | 'table'; l1Rows: { name: string; value: number }[]; l2Rows: { l1: string; name: string; value: number }[] }) {
+  const [l1, setL1] = useState<string | null>(null)
+  const sub = l1 ? l2Rows.filter((r) => r.l1 === l1) : []
+  const rows = l2Rows.map((r) => ({ 'Risk category (L1)': r.l1, 'Sub-category (L2)': r.name, Cases: r.value }))
+  return (
+    <Card title={l1 && view === 'chart' ? <span>Cases by risk category: {l1} › L2</span> : 'Cases by risk category (L1 → L2)'}
+      actions={<>{l1 && view === 'chart' && <button className="btn btn-sm" onClick={() => setL1(null)}>← Back to L1</button>}<button className="btn btn-sm btn-ghost" onClick={() => exportXlsx(rows, 'cases-risk-l1-l2')}>Export</button></>}>
+      {!l1Rows.length ? <div className="empty">No data for these filters.</div> : view === 'chart' ? (
+        <>
+          <div className="small muted" style={{ marginBottom: 6 }}>{l1 ? `${sub.reduce((n, r) => n + r.value, 0)} cases in ${l1}, by sub-category (L2).` : 'Click a bar to see its sub-categories (L2).'}</div>
+          <div style={{ height: 250 }}><ResponsiveContainer>{l1 ? <HBar data={sub} fill={C.b} /> : <HBar data={l1Rows} fill={C.a} onClick={setL1} />}</ResponsiveContainer></div>
+        </>
+      ) : (
+        <div className="table-wrap">
+          <table className="tbl"><thead><tr><th>Risk category (L1)</th><th>Sub-category (L2)</th><th>Cases</th></tr></thead>
+            <tbody>{l1Rows.map((g) => (
+              <Fragment key={g.name}>
+                <tr className="risk-l1"><td colSpan={2}><b>{g.name}</b></td><td><b>{g.value}</b></td></tr>
+                {l2Rows.filter((r) => r.l1 === g.name).map((r) => <tr key={r.name}><td /><td>{r.name}</td><td>{r.value}</td></tr>)}
+              </Fragment>
+            ))}</tbody>
+          </table>
+        </div>
+      )}
+    </Card>
+  )
+}
+
 // ResponsiveContainer injects width/height into its direct child; forward them to the chart.
-function HBar({ data, fill, unit = '', onClick, width, height }: { data: { name: string; value: number }[]; fill: string; unit?: string; onClick?: () => void; width?: number; height?: number }) {
+function HBar({ data, fill, unit = '', onClick, width, height }: { data: { name: string; value: number }[]; fill: string; unit?: string; onClick?: (name: string) => void; width?: number; height?: number }) {
   return (
     <BarChart width={width} height={height} data={data} layout="vertical" margin={{ left: 8, right: 28 }}>
       <CartesianGrid stroke="#eceef8" horizontal={false} />
       <XAxis type="number" tick={axis} tickLine={false} axisLine={false} allowDecimals={false} />
-      <YAxis type="category" dataKey="name" tick={axis} tickLine={false} axisLine={false} width={170} />
+      <YAxis type="category" dataKey="name" tick={axis} tickLine={false} axisLine={false} width={170} interval={0} tickFormatter={(v: string) => (v.length > 26 ? `${v.slice(0, 25)}…` : v)} />
       <Tooltip {...tip} formatter={(v: any) => [`${v}${unit}`, '']} />
-      <Bar dataKey="value" fill={fill} radius={[0, 4, 4, 0]} barSize={14} onClick={onClick} label={{ position: 'right', fontSize: 11, fill: '#1c2045', formatter: (v: any) => `${v}${unit}` }} style={{ cursor: onClick ? 'pointer' : 'default' }} />
+      <Bar dataKey="value" fill={fill} radius={[0, 4, 4, 0]} barSize={14} onClick={onClick ? (bar: any) => onClick(bar?.name ?? bar?.payload?.name) : undefined} label={{ position: 'right', fontSize: 11, fill: '#1c2045', formatter: (v: any) => `${v}${unit}` }} style={{ cursor: onClick ? 'pointer' : 'default' }} />
     </BarChart>
   )
 }

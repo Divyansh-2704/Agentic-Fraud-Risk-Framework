@@ -422,9 +422,10 @@ export const DiarySection = (p: SecProps & { canWork: boolean }) => (
 
 export function EvidenceSection(p: SecProps & { canWork: boolean }) {
   const c = p.full.case
+  const me = useMe()
   return (
     <Card title="Evidence vault (FR-CASE-056/057)">
-      <EvidenceList items={p.full.evidence} />
+      <EvidenceList items={p.full.evidence} canRemove={(e) => !c.frozen && e.uploaded_by === me.id && e.source !== 'System'} />
       {!c.frozen && p.canWork && <EvidenceUpload path={`/cases/${c.id}/evidence`} checklist={p.full.checklist} />}
     </Card>
   )

@@ -94,6 +94,14 @@ export async function dashboard(u: User, f: DashFilters) {
     alertsByDept: group(alerts, (a) => a.dept),
     casesByStatus: group(cases, (c) => c.status),
     casesByRisk: group(cases, (c) => c.risk_l1 ?? 'Unclassified'),
+    // L2 (sub-category) inside each L1, for the drill-down: most cases first within each L1.
+    casesByRiskL2: Object.values(cases.reduce((m: Record<string, { l1: string; name: string; value: number }>, c) => {
+      const l1 = c.risk_l1 ?? 'Unclassified', l2 = c.risk_l2 ?? 'Unclassified'
+      const k = `${l1} › ${l2}`
+      m[k] = m[k] ?? { l1, name: l2, value: 0 }
+      m[k].value++
+      return m
+    }, {})).sort((a, b) => a.l1.localeCompare(b.l1) || b.value - a.value || a.name.localeCompare(b.name)),
     tatByStage: Object.entries(stageDur).map(([stage, xs]) => ({ stage, avgHours: avgH(xs), count: xs.length })).sort((a, b) => b.avgHours - a.avgHours),
     tatByActor: Object.entries(actorDur).map(([actor, xs]) => ({ actor, avgHours: avgH(xs), actions: xs.length })).sort((a, b) => b.actions - a.actions),
     rulePrecision: Object.values(byRule).map((r) => ({ ...r, precision: Math.round((r.fraud / r.closed) * 100) })).sort((a, b) => a.precision - b.precision || a.rule.localeCompare(b.rule)),

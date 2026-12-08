@@ -206,7 +206,7 @@ export function AiVerdictCard({ alert, fallback = null }: { alert: any; fallback
             {ev.slice(0, KEY_EVIDENCE).map((e, i) => (
               <tr key={i}>
                 <td><Short text={e.finding} max={100} />{!e.verified && <> <Badge tone="orange">Source not found</Badge></>}</td>
-                <td className="nowrap"><span className={`ai-dir ${DIR[e.direction]?.tone ?? 'grey'}`}>{DIR[e.direction]?.icon} {DIR[e.direction]?.short ?? e.direction}</span><div className="small muted">{e.weight}</div></td>
+                <td style={{ minWidth: 90 }}><span className={`ai-dir ${DIR[e.direction]?.tone ?? 'grey'}`}>{DIR[e.direction]?.icon} {DIR[e.direction]?.short ?? e.direction}</span><div className="small muted">{e.weight}</div></td>
               </tr>
             ))}
           </tbody>
