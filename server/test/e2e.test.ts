@@ -116,7 +116,7 @@ describe('full fraud lifecycle over the API', () => {
     c = await ok('u-mariam', 'GET', `/cases/${caseId}`)
     expect(c.case.status).toBe('Final report generated and closed')
     expect(c.case.frozen).toBe(true)
-    expect(c.case.report_email_at).toBeTruthy()
+    expect(c.case.report_email_at).toBeNull() // saved, and emailed only to the teams the approver chooses (report.test.ts)
     expect(c.evidence.some((e: any) => e.folder === 'Final Report')).toBe(true)
     expect(c.postTasks.map((t: any) => t.type).sort()).toEqual(['Central Bank STR', 'Non-Generic Issue', 'Op Risk Event'])
     expect(c.audit.some((a: any) => a.to_status === 'Investigation Approved')).toBe(true)

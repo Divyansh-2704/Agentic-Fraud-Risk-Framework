@@ -21,7 +21,7 @@ export function ProcessMap() {
     { id: 'n7', x: 600, y: 586, w: 300, h: 44, kind: 'step', label: ['7. FP&I INVESTIGATOR'], count: c.investigator, to: '/cases', agent: [8] },
     { id: 'd8', x: 780, y: 668, w: 180, h: 84, kind: 'decision', label: ['8. FP&I', 'REVIEWER'], count: c.reviewer, to: '/cases', agent: [9] },
     { id: 'd9', x: 560, y: 760, w: 180, h: 84, kind: 'decision', label: ['9. FP&I', 'APPROVER'], count: c.approver, to: '/cases', agent: [9] },
-    { id: 'n10', x: 560, y: 880, w: 360, h: 46, kind: 'end', label: ['10. Final report emailed,', 'case closed + frozen'], count: (c.closedFinal ?? 0) + (c.closedByRule ?? 0), to: '/cases' },
+    { id: 'n10', x: 560, y: 880, w: 360, h: 46, kind: 'end', label: ['10. Final report saved + sent,', 'case closed + frozen'], count: (c.closedFinal ?? 0) + (c.closedByRule ?? 0), to: '/cases' },
     { id: 'n11', x: 560, y: 956, w: 360, h: 46, kind: 'step', label: ['11. Post-completion tasks + recovery', '(OpenPages, STR in FIU, blacklist)'], count: c.postTasks, to: '/post-closure', agent: [10] },
     { id: 'out', x: 60, y: 1040, w: 460, h: 52, kind: 'sys', label: ['OUTPUTS', 'Decision to DSP + CRM, Outlook, OpenPages, Maktaba, EDP, dashboards'], to: '/dashboards', agent: [11] },
   ]

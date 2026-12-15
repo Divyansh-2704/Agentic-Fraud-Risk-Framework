@@ -11,7 +11,8 @@ import * as C from './services/cases.js'
 import { getUser, hasRole, HttpError, listUsers, forbidden, bad, notFound, canSeeCase, emailVisibleTo, runAsActor } from './services/common.js'
 import * as ACT from './services/activity.js'
 import { dashboard, processCounts } from './services/dashboard.js'
-import { buildCaseReport } from './services/report.js'
+import { outboxAttachment, reportEmailDraft, sendCaseReport } from './services/caseReport.js'
+import { buildCaseReport, DOCX_MIME, reportFileName } from './services/report.js'
 import { scenarioRecordIds } from '../../shared/src/scenarios.js'
 import { seedAll } from './seed.js'
 
@@ -146,12 +147,17 @@ export function createApp() {
   app.post('/api/cases/:id/investigators/done', h((req) => C.markCoDone(req.user, req.params.id, req.body.stage ?? 'INVESTIGATION', req.body.done !== false)))
   app.post('/api/cases/:id/recoveries', h((req) => C.createRecovery(req.user, req.params.id, req.body)))
   app.post('/api/cases/:id/recoveries/:rid/decide', h((req) => C.decideRecovery(req.user, req.params.id, Number(req.params.rid), !!req.body.approve, String(req.body.comment ?? ''))))
-  app.get('/api/cases/:id/report.docx', h(async (req, res) => { // FR-CASE-061/062: on-demand report in Word
+  app.get('/api/cases/:id/report.docx', h(async (req, res) => { // FR-CASE-061/062: on-demand report of the steps done so far, in Word
     const full = await C.getCaseFull(req.user, req.params.id)
     const buf = await buildCaseReport(full)
-    res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document')
-    res.setHeader('Content-Disposition', `attachment; filename="${req.params.id}-investigation-report.docx"`)
-    res.send(buf)
+    res.attachment(reportFileName(full.case)).type(DOCX_MIME).send(buf)
+  }))
+  // Send the report of the step just completed to the chosen teams: drafted email, then send.
+  app.get('/api/cases/:id/report-email', h((req) => reportEmailDraft(req.user, req.params.id)))
+  app.post('/api/cases/:id/report-email', h((req) => sendCaseReport(req.user, req.params.id, req.body ?? {})))
+  app.get('/api/outbox/:id/attachment', h(async (req, res) => {
+    const f = await outboxAttachment(req.user, Number(req.params.id))
+    res.attachment(f.name).type(DOCX_MIME).send(f.data)
   }))
 
   app.post('/api/evidence/:id/remove', h((req) => C.removeEvidence(req.user, Number(req.params.id), req.body?.reason)))

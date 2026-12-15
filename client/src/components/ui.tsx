@@ -220,11 +220,12 @@ export function ConfirmModal({ title, message, confirm, tone = 'primary', onClos
   )
 }
 
-export function CommentModal({ title, label = 'Comment', confirm, tone = 'primary', onClose, onConfirm, children, initial }: { title: string; label?: string; confirm: string; tone?: 'primary' | 'accent' | 'danger'; onClose: () => void; initial?: string; onConfirm: (comment: string) => void; children?: ReactNode }) {
+export function CommentModal({ title, label = 'Comment', confirm, tone = 'primary', onClose, onConfirm, children, initial }: { title: string; label?: string; confirm: string; tone?: 'primary' | 'accent' | 'danger'; onClose: () => void; initial?: string; onConfirm: (comment: string) => unknown; children?: ReactNode }) {
   const [c, setC] = useState(initial ?? '')
+  const [busy, setBusy] = useState(false)
   const drafted = !!initial && c === initial
   return (
-    <Modal title={title} onClose={onClose} footer={<><button className="btn" onClick={onClose}>Cancel</button><button className={`btn btn-${tone}`} disabled={!c.trim()} onClick={() => onConfirm(c)}>{confirm}</button></>}>
+    <Modal title={title} onClose={onClose} footer={<><button className="btn" onClick={onClose}>Cancel</button><button className={`btn btn-${tone}`} disabled={!c.trim() || busy} onClick={async () => { setBusy(true); try { await onConfirm(c) } finally { setBusy(false) } }}>{busy ? 'Working…' : confirm}</button></>}>
       <div className="stack">
         {children}
         <Field label={label} req auto={drafted ? { source: 'drafted by the system from the case data; edit it before confirming' } : undefined}><textarea value={c} onChange={(e) => setC(e.target.value)} autoFocus placeholder="Required on every routing action" /></Field>

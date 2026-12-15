@@ -9,7 +9,7 @@ import { AI_DEFAULTS } from './services/ai.js'
 import * as C from './services/cases.js'
 import { getUser } from './services/common.js'
 import { allocateBacklog, eligibleAnalysts, lastRescheduler } from './services/allocation.js'
-import { seedScenarios } from './scenarios.js'
+import { seedScenarios, sendReport } from './scenarios.js'
 import { AUTOFILL_DEFAULTS } from './workflow/autofill.js'
 import { SCENARIOS } from '../../shared/src/scenarios.js'
 
@@ -367,8 +367,8 @@ async function seedEverything() {
     await claim(priya, id, 20, b); await fpiFill(priya, id, { gross: 26000 + i * 15000, str: i === 0, type: i === 0 ? 'Generic' : 'Non-Generic' }); await C.updateParty(priya, id, (await all('SELECT id FROM case_parties WHERE case_id = ? ORDER BY id', id))[0].id, { suspect: false })
     await C.addParty(priya, id, { kind: 'Third party', ref: 'AE440330000012345678901', name: 'Mule account holder', suspect: true, blacklist: true, details: { bankName: 'Other UAE bank' } })
     await T(priya, id, 'inv_submit', 'Investigation complete.', 100, b); await claim(khalid, id, 110, b)
-    if (i === 0) { await T(khalid, id, 'rev_approve_close', 'Approved and closed at review.', 120, b) }
-    else { await T(khalid, id, 'rev_send_approver', 'Send to approver.', 120, b); await claim(mariam, id, 130, b); await T(mariam, id, 'app_approve', 'Approved.', 140, b) }
+    if (i === 0) { await T(khalid, id, 'rev_approve_close', 'Approved and closed at review.', 120, b); await sendReport(khalid, id) }
+    else { await T(khalid, id, 'rev_send_approver', 'Send to approver.', 120, b); await claim(mariam, id, 130, b); await T(mariam, id, 'app_approve', 'Approved.', 140, b); await sendReport(mariam, id) }
     if (i === 0) {
       const tasks = await all('SELECT id FROM post_tasks WHERE case_id = ? ORDER BY id', id)
       if (tasks[0]) { at(b - 160 * HOUR); await C.updatePostTask(sup, tasks[0].id, { action: 'push' }) }
