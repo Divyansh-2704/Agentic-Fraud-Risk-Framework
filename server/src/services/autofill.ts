@@ -138,7 +138,7 @@ export async function autofillCase(u: User, id: string) {
       const current = readPath(c, d, path)
       delete meta[path]
       if (!sameValue(current, m.value)) continue // changed by a person: theirs now
-      const reset = RESET_TO[path] ?? (typeof m.value === 'boolean' ? false : typeof m.value === 'number' ? 0 : path.startsWith('fields.') ? null : '')
+      const reset = RESET_TO[path] ?? (typeof m.value === 'boolean' ? false : typeof m.value === 'number' ? (path.startsWith('financialImpact.') ? null : 0) : path.startsWith('fields.') ? null : '')
       if (path.startsWith('fields.')) cols[path.slice(7)] = reset
       else { const [s, k] = path.split('.'); (d as any)[s] = { ...(d as any)[s], [k]: reset } }
       changes.push({ field: path.replace(/^fields\./, ''), from: current ?? null, to: reset })

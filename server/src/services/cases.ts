@@ -3,14 +3,13 @@ import type { CaseAction, CaseStatus, User } from '../../../shared/src/index.js'
 import { CHECKLIST_TEMPLATES, FX_TO_AED, isClosedCase } from '../../../shared/src/index.js'
 import { all, get, getConfig, insert, json, nextId, nowIso, run, saveFile, tx, update, type Row } from '../db.js'
 import { availableActions, claimCheck, transition, type CaseSnapshot, type Effect } from '../workflow/case.js'
-import { computeImpact, EMPTY_IMPACT, validateImpact } from '../workflow/financial.js'
+import { computeImpact, EMPTY_IMPACT, storedImpact, validateImpact } from '../workflow/financial.js'
+import { ACTION_AUDIT, lastHandover } from '../workflow/steps.js'
 import { evaluateRouting, type RoutingRule } from '../workflow/routing.js'
 import { AGE_BUCKETS, ageBucket, bad, canSeeAlert, canSeeCase, forbidden, fuzzyMatch, getUser, hasRole, isFpi, listUsers, MAILBOX, notFound, sendEmail, userName } from './common.js'
 import { customerIds } from './alerts.js'
-import { buildCaseReport } from './report.js'
+import { buildCaseReport, DOCX_MIME, reportFileName } from './report.js'
 import { autofillAuditLine, caseQa } from './autofill.js'
-
-export const STAKEHOLDERS = `${MAILBOX.FPI}; ${MAILBOX.FRAUD_OPS}; business.unit@auronova.example`
 
 export function emptyCaseData() {
   return {
@@ -152,7 +151,7 @@ export async function getCaseFull(u: User, id: string) {
   const audit = (await all('SELECT * FROM audit_trail WHERE case_id = ? ORDER BY ts DESC, id DESC', id)).map((a): Row => ({ ...a, actor_name: userName(a.actor) ?? a.actor, changes: json<any>(a.changes, null) }))
   const out = {
     case: caseDto(c, new Set(txns.length ? [id] : [])),
-    data: { ...d, financialImpact: computeImpact(d.financialImpact) },
+    data: { ...d, financialImpact: storedImpact(d.financialImpact) },
     computed: {
       txnSummary: summary, txnTotalAed: await txnTotalAed(id), fraudulentTxnCount: txns.length,
       preventedVolume: Number(d.financialSummary.amountSaved || 0) + Number(d.financialSummary.amountRecovered || 0),
@@ -174,6 +173,7 @@ export async function getCaseFull(u: User, id: string) {
     actions: availableActions(s, { id: u.id, roles: u.roles }),
     canClaim: !!claim?.ok, claimBlockedReason: claim && !claim.ok ? claim.error : null,
     canEdit: canEdit(u, c),
+    handover: lastHandover(c, audit), // whoever made it can send the step's report
     canDelete: !deleteBlockedReason(u, c),
     routingPreview: routing,
     people: {
@@ -290,7 +290,7 @@ export async function saveCase(u: User, id: string, body: { fields?: Row; data?:
     if (Array.isArray(v)) (next as any)[k] = v
     else if (v && typeof v === 'object') (next as any)[k] = { ...(before as any)[k], ...v }
   }
-  if (next.financialImpact) next.financialImpact = computeImpact(next.financialImpact)
+  if (next.financialImpact) next.financialImpact = storedImpact(next.financialImpact)
   const cols: Row = {}
   for (const k of EDITABLE_COLS) if (body.fields && k in body.fields && body.fields[k] !== c[k]) cols[k] = body.fields[k] || null
   if (cols.cif) {
@@ -385,14 +385,12 @@ export async function transitionCase(u: User, id: string, action: CaseAction, co
   if (r.effects.some((e) => e.type === 'final_report')) await finalizeReport(u, id)
   return { ok: true, status: r.to, routing: r.routing ?? null }
 }
-const actionLabel = (a: CaseAction) => ({
-  submit: 'Submitted to FO Checker', checker_approve: 'Checker approved', checker_reject: 'Checker rejected', checker_return: 'Returned to Maker',
-  inv_return: 'Investigator returned to Maker', inv_approve_afs: 'Investigator approved Advance Fee Scam', inv_submit: 'Submitted to Reviewer',
-  rev_return: 'Reviewer returned to Investigator', rev_approve_close: 'Reviewer approved and closed', rev_send_approver: 'Sent to Approver',
-  app_return: 'Approver returned for rework', app_approve: 'Approver approved', wb_route: 'Routed to HR / Governance', wb_close: 'Whistleblower case closed', reopen: 'Case re-opened',
-}[a])
+const actionLabel = (a: CaseAction) => ACTION_AUDIT[a]
 
-/** FR-CASE-079/080/097: final report generated, emailed to stakeholders, email saved to the Evidence Vault, case frozen. */
+/**
+ * FR-CASE-079/080/097: final report generated and saved to the Evidence Vault, case frozen. The person who closed the case
+ * then chooses the teams it is emailed to (services/caseReport.ts), so nothing is emailed here.
+ */
 export async function finalizeReport(u: User, id: string) {
   const full = await getCaseFull(getUser('u-super') ?? u, id)
   const buf = await buildCaseReport(full)
@@ -400,12 +398,9 @@ export async function finalizeReport(u: User, id: string) {
   const file = `${id}-final-report-${ts.replace(/[:.]/g, '-')}.docx`
   await tx(async () => {
     await saveFile(file, buf)
-    await insert('evidence', { case_id: id, folder: 'Final Report', name: `${id} Final Investigation Report.docx`, size: buf.length, mime: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', path: file, source: 'System', uploaded_by: 'system', uploaded_at: ts })
-    const subject = `Final investigation report: ${id}`
-    await sendEmail({ to: STAKEHOLDERS, cc: u.email, subject, body: `Please find attached the final report for case ${id} (${full.case.customer_name ?? ''}). The case is now closed and frozen.`, relatedType: 'case', relatedId: id, template: 'final_report' })
-    await insert('evidence', { case_id: id, folder: 'Emails', name: `Email - ${subject}.eml`, size: 0, mime: 'message/rfc822', path: null, source: 'System', uploaded_by: 'system', uploaded_at: ts })
-    await update('cases', 'id', id, { report_email_at: ts })
-    await audit(id, 'system', 'Final report generated and emailed', full.case.status, full.case.status, `Email date recorded: ${ts}`)
+    await insert('evidence', { case_id: id, folder: 'Final Report', name: reportFileName(full.case), size: buf.length, mime: DOCX_MIME, path: file, source: 'System', uploaded_by: 'system', uploaded_at: ts })
+    await update('cases', 'id', id, { report_email_at: null }) // a re-opened case gets a new report, not sent yet
+    await audit(id, 'system', 'Final report generated and saved to the evidence vault', full.case.status, full.case.status, null)
   })
 }
 
@@ -424,7 +419,7 @@ export async function deleteDraft(u: User, id: string) {
   const reason = deleteBlockedReason(u, c)
   if (reason) throw (/Only draft|returned/.test(reason) ? bad(reason) : forbidden(reason))
   await tx(async () => {
-    for (const t of ['case_transactions', 'case_parties', 'checklist_items', 'activity_log', 'audit_trail', 'case_investigators']) await run(`DELETE FROM ${t} WHERE case_id = ?`, id)
+    for (const t of ['case_transactions', 'case_parties', 'checklist_items', 'activity_log', 'audit_trail', 'case_investigators', 'report_translations']) await run(`DELETE FROM ${t} WHERE case_id = ?`, id)
     await run('UPDATE alerts SET case_id = NULL WHERE case_id = ?', id)
     await run('DELETE FROM cases WHERE id = ?', id)
   })

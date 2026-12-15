@@ -2,10 +2,11 @@ import { useQueryClient } from '@tanstack/react-query'
 import { useEffect, useMemo, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { CASE_ACTION_LABELS, type CaseAction } from '../../../shared/src/index'
-import { api, download, getUserId, useAct, useApi } from '../api'
+import { api, getUserId, useAct, useApi } from '../api'
 import { AiAssist } from '../components/AiAssist'
 import { hasRole, useMe, useStored } from '../components/Layout'
 import { SectionNav } from '../components/SectionNav'
+import { GenerateReportButton, SendReportBox } from '../components/SendReport'
 import { Badge, Card, CommentModal, ConfirmModal, ErrorBox, Field, fmtAed, fmtDateTime, fmtDur, Loading, PriorityBadge, Select, StatusBadge, useToast } from '../components/ui'
 import { ownerLabel } from './CaseList'
 import * as S from './caseSections'
@@ -71,7 +72,7 @@ function CaseView({ full }: { full: any }) {
           <p>{c.customer_name ?? 'No customer yet'} {c.cif && <>· CIF <span className="mono">{c.cif}</span></>} · {c.entity} · {c.risk_l1 ?? 'Unclassified'}{c.risk_title ? ` / ${c.risk_title}` : ''} · {c.complexity ?? '–'} · TAT {fmtDur(c.tat_ms)}</p>
         </div>
         <div className="row">
-          {!wb && <button className="btn" onClick={() => act(() => download(`/cases/${c.id}/report.docx`, `${c.id}-report.docx`), 'Report downloaded')}>Report (.docx)</button>}
+          <GenerateReportButton c={c} save={dirty && editable ? save : undefined} />
         </div>
       </div>
       {!wb ? (
@@ -184,6 +185,7 @@ function ActionRail({ full, dirty, save }: { full: any; dirty: boolean; save: ()
         {c.owner === 'FO_CHECKER' && full.routingPreview && <div className="alert-box info small"><div><b>If approved:</b> {full.routingPreview.explanation}</div></div>}
         {full.actions.length > 0 && <div className="kpi-label">Your actions</div>}
         {full.actions.map((a: CaseAction) => <button key={a} className={`btn btn-${TONE[a] ?? 'primary'}`} style={{ justifyContent: 'center' }} onClick={() => setPending(a)}>{CASE_ACTION_LABELS[a]}</button>)}
+        <SendReportBox full={full} />
         {full.canDelete && <button className="btn btn-danger btn-sm" onClick={() => setConfirmDelete(true)}>Delete draft</button>}
         {hasRole(me, 'SUPER_USER', 'MANAGER') && !c.closed && (
           <>
@@ -207,7 +209,7 @@ function ActionRail({ full, dirty, save }: { full: any; dirty: boolean; save: ()
       {pending && (
         <CommentModal title={CASE_ACTION_LABELS[pending]} confirm={CASE_ACTION_LABELS[pending]} tone={TONE[pending] ?? 'primary'} initial={full.qa?.drafts?.[pending]} onClose={() => setPending(null)} onConfirm={(cm) => doTransition(pending, cm)}>
           {pending === 'checker_approve' && full.routingPreview && <div className="alert-box info small">{full.routingPreview.explanation}</div>}
-          {['rev_approve_close', 'app_approve', 'inv_approve_afs', 'wb_close'].includes(pending) && <div className="alert-box warn small">The final report will be generated and emailed to stakeholders, and the case will be closed and frozen.</div>}
+          {['rev_approve_close', 'app_approve', 'inv_approve_afs', 'wb_close'].includes(pending) && <div className="alert-box warn small">The final report will be generated and saved in the evidence vault, and the case will be closed and frozen. You can then send the report to the teams you choose.</div>}
           {pending === 'app_return' && [c.risk_l1, c.risk_l2].includes('Advance Fee Scam') && <div className="alert-box warn small">Advance Fee Scam: a return goes back to the Fraud Ops Maker (FR-CASE-075).</div>}
           {dirty && <div className="small muted">Your unsaved edits will be saved first.</div>}
         </CommentModal>

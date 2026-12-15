@@ -145,7 +145,7 @@ export async function maskingHealth() {
   } catch (e: any) { return { ok: false, error: String(e?.cause?.code ?? e?.message ?? e) } }
 }
 
-const TOKEN_RE = /<[A-Z][A-Z_]*_\d+>/g
+export const TOKEN_RE = /<[A-Z][A-Z_]*_\d+>/g
 /** Puts the real values back into the LLM answer (strings at any depth). */
 export function unmask<T>(value: T, mapping: Record<string, string>): T {
   if (typeof value === 'string') return value.replace(TOKEN_RE, (t) => mapping[t] ?? t) as T
@@ -170,7 +170,7 @@ const FALLBACK_MODELS = new Set(['claude-opus-5-5', 'claude-opus-5', 'claude-son
 
 // Reads ANTHROPIC_API_KEY (and ANTHROPIC_BASE_URL, used by the tests' mock). The SDK retries rate limits, overload and
 // connection errors twice with back-off by itself.
-const claude = () => new Anthropic({ timeout: 180_000, maxRetries: 2 })
+const claude = (timeout = 180_000) => new Anthropic({ timeout, maxRetries: 2 })
 
 interface LlmReply { content: Anthropic.Beta.BetaContentBlock[]; text: string; model: string; fallbackNote: string | null; usage: unknown }
 
@@ -182,7 +182,7 @@ function describeApiError(e: unknown, model: string): Error {
   if (e instanceof Anthropic.NotFoundError) return new LlmError(`The model "${model}" was not found (404). Check the model name on the Configuration page.`)
   if (e instanceof Anthropic.RateLimitError) return new LlmError(`Rate limit reached for ${model} (429), still after retries. Try again in a minute.`)
   if (e instanceof Anthropic.BadRequestError) return new LlmError(`The Anthropic API rejected the request for ${model} (400): ${detail}`)
-  if (e instanceof Anthropic.APIConnectionTimeoutError) return new LlmError('The Anthropic API did not answer within 3 minutes.')
+  if (e instanceof Anthropic.APIConnectionTimeoutError) return new LlmError('The Anthropic API did not answer in time.')
   if (e instanceof Anthropic.APIConnectionError) return new LlmError(`The Anthropic API is unreachable (${detail}).`)
   if (e instanceof Anthropic.APIError) return new LlmError(`Anthropic API error ${e.status ?? ''} for ${model}, still after retries: ${detail}`)
   return e instanceof Error ? e : new Error(String(e))
@@ -193,18 +193,20 @@ function describeApiError(e: unknown, model: string): Error {
  * (adaptive); effort sets its depth. A policy decline (refusal) is re-run by the API on its fallback model where the
  * model supports it. An empty or cut-off answer is asked for once more.
  */
-async function askClaude(messages: Anthropic.Beta.BetaMessageParam[], cfg: AiConfig): Promise<LlmReply> {
+export interface ClaudeTask { system: string; schema: Record<string, unknown>; task: string; timeoutMs?: number }
+const DISPOSITION: ClaudeTask = { system: SYSTEM_PROMPT, schema: OUTPUT_SCHEMA, task: 'analyse this alert' }
+export async function askClaude(messages: Anthropic.Beta.BetaMessageParam[], cfg: AiConfig, job: ClaudeTask = DISPOSITION): Promise<LlmReply> {
   for (let attempt = 0; ; attempt++) {
     let res: Anthropic.Beta.BetaMessage
     try {
-      res = await claude().beta.messages.create({
-        model: cfg.model, max_tokens: 16_000, system: SYSTEM_PROMPT, messages,
-        output_config: { effort: cfg.effort, format: { type: 'json_schema', schema: OUTPUT_SCHEMA } },
+      res = await claude(job.timeoutMs).beta.messages.create({
+        model: cfg.model, max_tokens: 16_000, system: job.system, messages,
+        output_config: { effort: cfg.effort, format: { type: 'json_schema', schema: job.schema } },
         ...(FALLBACK_MODELS.has(cfg.model) ? { betas: ['server-side-fallback-2026-07-01'], fallbacks: 'default' as const } : {}),
       })
     } catch (e) { throw describeApiError(e, cfg.model) }
     if (res.stop_reason === 'refusal') {
-      throw new LlmError(`Claude declined to analyse this alert (refusal${res.stop_details?.category ? `, category ${res.stop_details.category}` : ''}). Decide it without the AI recommendation.`)
+      throw new LlmError(`Claude declined to ${job.task} (refusal${res.stop_details?.category ? `, category ${res.stop_details.category}` : ''}).${job === DISPOSITION ? ' Decide it without the AI recommendation.' : ''}`)
     }
     const text = res.content.flatMap((b) => (b.type === 'text' ? [b.text] : [])).join('')
     if (res.stop_reason === 'max_tokens' || !text.trim()) {

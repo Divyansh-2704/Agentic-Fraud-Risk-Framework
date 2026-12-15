@@ -66,8 +66,8 @@ export function canSeeCase(u: User, c: Row) {
 const actorStore = new AsyncLocalStorage<string>()
 export const runAsActor = <T>(userId: string, fn: () => T): T => actorStore.run(userId, fn)
 
-export async function sendEmail(e: { to: string; cc?: string; subject: string; body: string; relatedType?: string; relatedId?: string; template?: string }) {
-  await insert('outbox', { ts: nowIso(), to_addr: e.to, cc: e.cc ?? '', subject: e.subject, body: e.body, related_type: e.relatedType ?? null, related_id: e.relatedId ?? null, template: e.template ?? null, sent_by: actorStore.getStore() ?? null })
+export async function sendEmail(e: { to: string; cc?: string; subject: string; body: string; relatedType?: string; relatedId?: string; template?: string; attachment?: { name: string; path: string; size: number } }) {
+  await insert('outbox', { ts: nowIso(), to_addr: e.to, cc: e.cc ?? '', subject: e.subject, body: e.body, related_type: e.relatedType ?? null, related_id: e.relatedId ?? null, template: e.template ?? null, sent_by: actorStore.getStore() ?? null, attachment_name: e.attachment?.name ?? null, attachment_path: e.attachment?.path ?? null, attachment_size: e.attachment?.size ?? null })
 }
 
 /** Simple fuzzy match (FR-LP-008/009): substring, or every query token within edit distance 1-2 of some word. */

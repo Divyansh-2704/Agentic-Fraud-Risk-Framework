@@ -5,6 +5,7 @@ import { SCENARIO_CUSTOMERS } from '../../shared/src/scenarios.js'
 import { all, get, insert, nowIso, setClock, update } from './db.js'
 import * as A from './services/alerts.js'
 import * as C from './services/cases.js'
+import { reportEmailDraft, sendCaseReport } from './services/caseReport.js'
 import { getUser, userName } from './services/common.js'
 
 const MIN = 60_000, HOUR = 3_600_000, DAY = 86_400_000
@@ -213,6 +214,11 @@ async function makerCase(id: string, maker: User, cif: string, f: Fill) {
   })
 }
 const T = (u: User, id: string, action: any, comment: string) => C.transitionCase(u, id, action, comment)
+/** The person who completed the step sends its report, as drafted, to the suggested teams. */
+export async function sendReport(u: User, id: string) {
+  const d = await reportEmailDraft(u, id)
+  await sendCaseReport(u, id, { teams: d.teams.filter((t) => t.suggested).map((t) => t.id), subject: d.subject, body: d.body })
+}
 
 async function fpiFill(u: User, id: string, o: { gross: number; rec?: number; str?: boolean; type?: 'Generic' | 'Non-Generic'; impact?: Record<string, number>; noRec?: boolean }) {
   await C.saveCase(u, id, {
@@ -296,13 +302,13 @@ async function seedScenarioCases() {
   }
 
   // ---- F · post-closure ----
-  { const s = await toApprover('FC-TC-F01', aisha, rashid, khalid, '8800601', mule(36000), 20 * DAY, { gross: 36000, str: true, type: 'Generic' }); s(24); await C.claimCase(mariam, 'FC-TC-F01'); s(4); await T(mariam, 'FC-TC-F01', 'app_approve', 'Approved.') }
+  { const s = await toApprover('FC-TC-F01', aisha, rashid, khalid, '8800601', mule(36000), 20 * DAY, { gross: 36000, str: true, type: 'Generic' }); s(24); await C.claimCase(mariam, 'FC-TC-F01'); s(4); await T(mariam, 'FC-TC-F01', 'app_approve', 'Approved.'); await sendReport(mariam, 'FC-TC-F01') }
   {
     const s = await investigate('FC-TC-F02', aisha, layla, priya, '8800602', mule(30000), 18 * DAY, { gross: 30000 })
     await C.addParty(priya, 'FC-TC-F02', { kind: 'Third party', ref: 'AE440330000099887766554', name: 'Mule account holder', suspect: true, details: { bankName: 'Other UAE bank' } })
-    s(24); await T(priya, 'FC-TC-F02', 'inv_submit', 'Investigation complete.'); s(6); await C.claimCase(khalid, 'FC-TC-F02'); s(4); await T(khalid, 'FC-TC-F02', 'rev_approve_close', 'Approved and closed at review.')
+    s(24); await T(priya, 'FC-TC-F02', 'inv_submit', 'Investigation complete.'); s(6); await C.claimCase(khalid, 'FC-TC-F02'); s(4); await T(khalid, 'FC-TC-F02', 'rev_approve_close', 'Approved and closed at review.'); await sendReport(khalid, 'FC-TC-F02')
   }
-  { const s = await investigate('FC-TC-F03', omar, layla, rashid, '8800603', mule(21000), 16 * DAY, { gross: 21000 }); s(24); await T(rashid, 'FC-TC-F03', 'inv_submit', 'Done.'); s(6); await C.claimCase(khalid, 'FC-TC-F03'); s(4); await T(khalid, 'FC-TC-F03', 'rev_approve_close', 'Approved and closed.') }
+  { const s = await investigate('FC-TC-F03', omar, layla, rashid, '8800603', mule(21000), 16 * DAY, { gross: 21000 }); s(24); await T(rashid, 'FC-TC-F03', 'inv_submit', 'Done.'); s(6); await C.claimCase(khalid, 'FC-TC-F03'); s(4); await T(khalid, 'FC-TC-F03', 'rev_approve_close', 'Approved and closed.'); await sendReport(khalid, 'FC-TC-F03') }
   await toChecker('FC-TC-F04', aisha, '8800604', mule(14000, 'Rented account'), 22 * HOUR)
 
   // ---- X · Chinese wall ----

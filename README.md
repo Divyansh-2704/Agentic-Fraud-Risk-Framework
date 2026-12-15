@@ -84,8 +84,8 @@ The script checks the PostgreSQL connection, type-checks, runs both suites below
 
 | Suite | Tests | Covers |
 |---|---|---|
-| Server (Vitest, `server/test`) | 174 | 23 workflow-rule tests; 9 API end-to-end tests (alert to closed case, recovery, re-open); scenario-pack tests (every scenario's start state and outcome, plus the UAT issues-log fixes); allocation, AI agent, case auto-fill and employee-activity and evidence-removal tests |
-| UI (Playwright + Chromium, `e2e-ui/`) | 88 | Every scenario's **Start** button opens the right record in the right state; TC-A01 and TC-A02 end to end through the screens; one check per issue in the UAT issues log; allocation, AI panel, auto-fill, collapsible navigation and Employee activity |
+| Server (Vitest, `server/test`) | 193 | 23 workflow-rule tests; 9 API end-to-end tests (alert to closed case, recovery, re-open); scenario-pack tests (every scenario's start state and outcome, plus the UAT issues-log fixes); allocation, AI agent, case auto-fill and employee-activity and evidence-removal tests |
+| UI (Playwright + Chromium, `e2e-ui/`) | 91 | Every scenario's **Start** button opens the right record in the right state; TC-A01 and TC-A02 end to end through the screens; one check per issue in the UAT issues log; allocation, AI panel, auto-fill, collapsible navigation and Employee activity |
 
 The UI tests start their own API and UI on ports 4100 and 5273, so they can run while `npm run dev` is open.
 ## Test scenarios (UAT pack)
@@ -135,9 +135,9 @@ Use the selector in the top right to switch user. Login is a demo `X-User` heade
 | 2 · Detection alerts | Alert queue, Alert workspace | Ingest and normalise with immutable raw payload and data-quality exceptions. L1/L2 triage, department routing, pre-filled precautionary steps, EDD SR via a simulated CRM, re-schedule (+24h, max 3, TAT paused), refer to FP&I, multi-alert decision, mandatory rationale, decision fed back to DSP and CRM |
 | 3 · Prevention alerts | Prevention desk | Prioritised and auto-allocated, Green/Red/Grey codes, Grey transactions held, Approve/Reject, SLA breach escalates to the manager |
 | 4 · Case + Checker | Case workspace (Fraud Ops sections) | Unique Case ID, alert details inherited, save draft, mandatory validation on submit. Checker must be a different person. Routing table (FR-CASE-035) with a configurable "X" |
-| 5 · FP&I | Investigation workspace | Checklist generated from risk category, diary with "Include in Final Report", evidence vault, financial validations (FR-CASE-045), recommendation, Word report on demand, Reviewer and Approver desks, Advance Fee Scam return goes to the Maker |
+| 5 · FP&I | Investigation workspace | Checklist generated from risk category, diary with "Include in Final Report", evidence vault, financial validations (FR-CASE-045), recommendation, Word report at every step, Reviewer and Approver desks, Advance Fee Scam return goes to the Maker |
 | 6 · Joint & Whistleblower | Joint investigation panel, Whistleblower list | The lead submits only when every co-investigator has finished. Whistleblower cases skip Fraud Ops and go to HR/Governance |
-| 7 · Post-closure | Post-closure board, case post-closure tab | Final report emailed and saved, case frozen. Tasks for Op Risk Event, STR, Generic and Non-Generic issues each need a reference. Recovery is maker-checker. Super user can re-open or disable |
+| 7 · Post-closure | Post-closure board, case post-closure tab | Final report saved and case frozen; the closing user chooses the teams it is emailed to. Tasks for Op Risk Event, STR, Generic and Non-Generic issues each need a reference. Recovery is maker-checker. Super user can re-open or disable |
 | 8 · AI agent map | **Agent hub**, AI-assist slots on each screen | All 12 agents are registered with their stage, autonomy, phase and planned tool calls. **No agents run yet** (see below) |
 | BRD 4.2 / 5.13 / 5.15 | Landing KPIs, Dashboards, Calendar | KPI filters, fuzzy and global search, Excel export, TAT per actor excluding weekends and holidays, rule precision for DSP feedback (full width), cases by risk category with an L1 → L2 drill-down (click a bar; the Tables view and Excel export list both levels), reminder emails 10 days ahead |
 
@@ -153,8 +153,8 @@ Use the selector in the top right to switch user. Login is a demo `X-User` heade
 fraud-framework/
   shared/src/index.ts       Roles, statuses, drop-downs, precaution catalogue, agent registry (used by client + server)
   server/src/
-    workflow/               Pure state machines (unit-tested): alert.ts, case.ts, routing.ts, financial.ts
-    services/               DB-backed services: alerts, cases, report (docx), dashboard, common (Chinese wall, outbox, fuzzy search)
+    workflow/               Pure state machines (unit-tested): alert.ts, case.ts, steps.ts, routing.ts, financial.ts
+    services/               DB-backed services: alerts, cases, report (docx), caseReport (send to teams), reportArabic + translate (Arabic part), eml, dashboard, common (Chinese wall, outbox, fuzzy search)
     index.ts                Entry point (default-exports the Express app for Vercel; creates tables + seeds an empty DB)
     routes.ts               Express routes;  seed.ts: replays real workflows;  db-setup.ts: creates the PostgreSQL databases
     db.ts                   Database layer: PostgreSQL (DATABASE_URL), connection pool, async helpers, transactions, advisory locks
@@ -188,6 +188,20 @@ The seed drives every case through the **same services the API uses**, so the au
 - **Alert and case pages.** The left list opens one section at a time (AI analysis, Alert record, Customer, Transactions, ...). The **Actions** panel stays on the right on every section. The **Sections** button hides the list; switching sections keeps unsaved edits. Group headings (Assessment, Customer, Work, Record on alerts; Fraud Ops, Investigation, Record on cases) are amber labels with a divider line, so they never look like a clickable section. A heading folds or opens its group and shows its item count when folded. The open section always stays listed. The browser remembers folded groups.
 - **Pre-populated emails** on the alert page are bordered amber buttons, so they stand out from the other actions.
 - **Evidence uploads.** Picked files first wait in a **Ready to upload** list (several at once), where each can be removed, and go in only on **Upload**. After upload, the person who added a document can still **Remove** it while the alert or case is open (not closed or frozen), with an optional reason. System documents (final report, emails) cannot be removed. The row is kept with who removed it and when, and the removal shows in the alert's activity log or the case's audit trail (`POST /api/evidence/:id/remove`).
+
+## Case reports
+
+- **Generate report.** Every case page has **Generate report (.docx)** at every step, for whistleblower cases too. An open case gives an *interim* report: a Progress table (each step, who completed it and when) and the sections reached so far. Fields nobody filled in print as "Not provided"; an entered 0 prints as AED 0.00.
+- **English and Arabic.** One Word file holds the full report in English, then in Arabic, laid out right to left. Headings, statuses, risk categories, checklist items and workflow actions come from a fixed dictionary (`server/src/services/reportArabic.ts`). Names, IDs, file names and amounts stay as recorded.
+- **Typed text in the Arabic part** (description, findings, recommendation, comments) is translated by Claude and marked with `*`. Names, accounts, IDs and phone numbers are masked first by the same masking service as the AI agent. A translation that loses a masked value or a number is rejected. Each text is translated once per case and saved (`report_translations` table).
+- **When text is not translated.** Whistleblower text is never sent. Neither is text typed in Arabic or another non-Latin script, because masking only recognises names in English text. If the AI or the masking service is off, the report is still produced, with the typed text as written and a note that says so. Switching the AI agent off in Configuration also switches this translation off.
+- **Send report to teams.** Whoever completed the last step gets this button in the Workflow card until the next hand-over (the System Administrator always has it). The system drafts the subject and message and suggests the next team; the user edits them, ticks teams and / or people who can open the case, and sends. The Word report is attached.
+- **At closure** the final report is saved in the evidence vault automatically, but it is emailed only when the closing user sends it. The email carries exactly the saved file.
+- **What is kept.** The outbox email with a downloadable attachment, the report sent (vault folder *Step reports*), the email as a real `.eml` that opens in Outlook (folder *Emails*), and an audit-trail entry with the recipients.
+- **Whistleblower cases.** Fraud Operations, Business unit, Compliance and Op Risk cannot view these cases. Sending them the report needs a confirmed confidentiality warning, which is checked on the server and recorded in the audit trail. The drafted email has no case details, and the attachment opens only for its recipients and people who can open the case.
+- **Time zone.** All times in a report use one time zone, `Asia/Dubai` by default. Set `REPORT_TIMEZONE` (an IANA name such as `Asia/Kolkata`) to change it.
+
+API: `GET /api/cases/:id/report.docx`, `GET` (draft) and `POST` (send) `/api/cases/:id/report-email`, `GET /api/outbox/:id/attachment`.
 
 ## Employee activity (super user)
 
