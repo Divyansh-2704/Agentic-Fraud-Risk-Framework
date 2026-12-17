@@ -1,6 +1,6 @@
 import { AsyncLocalStorage } from 'node:async_hooks'
 import type { Role, User } from '../../../shared/src/index.js'
-import { cachedUserRows, insert, json, nowIso, type Row } from '../db.js'
+import { cachedUserRows, get, getConfig, json, nowIso, type Row } from '../db.js'
 
 export class HttpError extends Error {
   constructor(public status: number, message: string) { super(message) }
@@ -32,11 +32,27 @@ export const MAILBOX = {
   FPI: 'fpi.team@auronova.example',
   HR_GOV: 'hr.governance@auronova.example',
 } as const
+
+/** Teams a case report can be emailed to. `whistleblower`: the team may see whistleblower cases. */
+export const REPORT_TEAMS = [
+  { id: 'FRAUD_OPS', label: 'Fraud Operations', email: MAILBOX.FRAUD_OPS, whistleblower: false },
+  { id: 'FPI', label: 'FP&I', email: MAILBOX.FPI, whistleblower: true },
+  { id: 'HR_GOV', label: 'HR / Governance', email: MAILBOX.HR_GOV, whistleblower: true },
+  { id: 'BUSINESS', label: 'Business unit', email: 'business.unit@auronova.example', whistleblower: false },
+  { id: 'COMPLIANCE', label: 'Compliance', email: 'compliance@auronova.example', whistleblower: false },
+  { id: 'OP_RISK', label: 'Op Risk', email: 'op.risk@auronova.example', whistleblower: false },
+] as const
+export type ReportTeamId = (typeof REPORT_TEAMS)[number]['id']
+/** A team's email address: the one the System Administrator set in Configuration, else the demo address. */
+export const teamAddress = (id: ReportTeamId) =>
+  getConfig<Record<string, string>>('reportTeamEmails', {})?.[id]?.trim() || REPORT_TEAMS.find((t) => t.id === id)!.email
+
 export function teamMailboxes(u: User): string[] {
   const out = new Set<string>()
-  if (hasRole(u, 'FO_ANALYST', 'FO_MAKER', 'FO_CHECKER', 'MANAGER')) out.add(MAILBOX.FRAUD_OPS)
-  if (isFpi(u)) out.add(MAILBOX.FPI)
-  if (hasRole(u, 'HR', 'GOVERNANCE')) out.add(MAILBOX.HR_GOV)
+  const add = (id: ReportTeamId) => { out.add(REPORT_TEAMS.find((t) => t.id === id)!.email); out.add(teamAddress(id)) }
+  if (hasRole(u, 'FO_ANALYST', 'FO_MAKER', 'FO_CHECKER', 'MANAGER')) add('FRAUD_OPS')
+  if (isFpi(u)) add('FPI')
+  if (hasRole(u, 'HR', 'GOVERNANCE')) add('HR_GOV')
   return [...out]
 }
 /** Whether an outbox email is addressed to the user, directly or through one of their team mailboxes. */
@@ -66,9 +82,16 @@ export function canSeeCase(u: User, c: Row) {
 const actorStore = new AsyncLocalStorage<string>()
 export const runAsActor = <T>(userId: string, fn: () => T): T => actorStore.run(userId, fn)
 
-export async function sendEmail(e: { to: string; cc?: string; subject: string; body: string; relatedType?: string; relatedId?: string; template?: string; attachment?: { name: string; path: string; size: number } }) {
-  await insert('outbox', { ts: nowIso(), to_addr: e.to, cc: e.cc ?? '', subject: e.subject, body: e.body, related_type: e.relatedType ?? null, related_id: e.relatedId ?? null, template: e.template ?? null, sent_by: actorStore.getStore() ?? null, attachment_name: e.attachment?.name ?? null, attachment_path: e.attachment?.path ?? null, attachment_size: e.attachment?.size ?? null })
+export interface OutboxFile { name: string; path: string; size: number }
+/** Records an email in the outbox and returns its id. */
+export async function sendEmail(e: { to: string; cc?: string; subject: string; body: string; relatedType?: string; relatedId?: string; template?: string; attachments?: OutboxFile[] }): Promise<number> {
+  const r = await get<{ id: number }>(`INSERT INTO outbox (ts, to_addr, cc, subject, body, related_type, related_id, template, sent_by, attachments) VALUES (?,?,?,?,?,?,?,?,?,?) RETURNING id`,
+    nowIso(), e.to, e.cc ?? '', e.subject, e.body, e.relatedType ?? null, e.relatedId ?? null, e.template ?? null, actorStore.getStore() ?? null, e.attachments?.length ? JSON.stringify(e.attachments) : null)
+  return r!.id
 }
+/** The files attached to an outbox email (older emails kept a single file in attachment_*). */
+export const outboxFiles = (m: Row): OutboxFile[] =>
+  json<OutboxFile[] | null>(m.attachments, null) ?? (m.attachment_path ? [{ name: m.attachment_name, path: m.attachment_path, size: m.attachment_size }] : [])
 
 /** Simple fuzzy match (FR-LP-008/009): substring, or every query token within edit distance 1-2 of some word. */
 export function fuzzyMatch(q: string, ...fields: unknown[]) {

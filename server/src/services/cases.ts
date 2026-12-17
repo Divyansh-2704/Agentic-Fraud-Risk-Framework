@@ -8,7 +8,7 @@ import { ACTION_AUDIT, lastHandover } from '../workflow/steps.js'
 import { evaluateRouting, type RoutingRule } from '../workflow/routing.js'
 import { AGE_BUCKETS, ageBucket, bad, canSeeAlert, canSeeCase, forbidden, fuzzyMatch, getUser, hasRole, isFpi, listUsers, MAILBOX, notFound, sendEmail, userName } from './common.js'
 import { customerIds } from './alerts.js'
-import { buildCaseReport, DOCX_MIME, reportFileName } from './report.js'
+import { buildCaseReports, DOCX_MIME, REPORT_LANGS, reportFileName } from './report.js'
 import { autofillAuditLine, caseQa } from './autofill.js'
 
 export function emptyCaseData() {
@@ -393,12 +393,14 @@ const actionLabel = (a: CaseAction) => ACTION_AUDIT[a]
  */
 export async function finalizeReport(u: User, id: string) {
   const full = await getCaseFull(getUser('u-super') ?? u, id)
-  const buf = await buildCaseReport(full)
+  const files = await buildCaseReports(full)
   const ts = nowIso()
-  const file = `${id}-final-report-${ts.replace(/[:.]/g, '-')}.docx`
   await tx(async () => {
-    await saveFile(file, buf)
-    await insert('evidence', { case_id: id, folder: 'Final Report', name: reportFileName(full.case), size: buf.length, mime: DOCX_MIME, path: file, source: 'System', uploaded_by: 'system', uploaded_at: ts })
+    for (const lang of REPORT_LANGS) { // one file per language
+      const file = `${id}-final-report-${lang}-${ts.replace(/[:.]/g, '-')}.docx`
+      await saveFile(file, files[lang])
+      await insert('evidence', { case_id: id, folder: 'Final Report', name: reportFileName(full.case, lang), size: files[lang].length, mime: DOCX_MIME, path: file, source: 'System', uploaded_by: 'system', uploaded_at: ts })
+    }
     await update('cases', 'id', id, { report_email_at: null }) // a re-opened case gets a new report, not sent yet
     await audit(id, 'system', 'Final report generated and saved to the evidence vault', full.case.status, full.case.status, null)
   })

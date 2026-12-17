@@ -48,6 +48,19 @@ export const PREVENTION_DECISIONS = {
   Reject: ['Confirmed fraud'],
 }
 
+/**
+ * The decision an AI verdict stands for: a detection alert uses the verdict itself; a prevention alert rejects the held
+ * payment for fraud and approves it for a false positive. Inconclusive stands for no decision.
+ */
+export function aiDecisionFor(category: string, verdict: string | null | undefined): string | null {
+  if (verdict !== 'Confirmed Fraud' && verdict !== 'False Positive') return null
+  if (category === 'Prevention') return verdict === 'Confirmed Fraud' ? 'Reject' : 'Approve'
+  return verdict
+}
+/** The other decision of the same alert (what "Reject AI decision" picks). */
+export const otherDecision = (category: string, decision: string) =>
+  category === 'Prevention' ? (decision === 'Approve' ? 'Reject' : 'Approve') : decision === 'Confirmed Fraud' ? 'False Positive' : 'Confirmed Fraud'
+
 export const ALERT_IN_PROGRESS_ACTIONS = ['EDD SR Raised', 'Send back to Queue', 'Re-schedule alert', 'Re-assign to another user', 'Refer to FP&I'] as const
 
 /** Precautionary-step catalogue (FR-ALT-019). `fields` describes the inputs captured for each step. */

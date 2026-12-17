@@ -8,7 +8,31 @@ const CONFIG_LABELS: Record<string, string> = {
   routingRules: 'Case routing table', afsThresholdAed: 'Advance Fee Scam threshold X', slaMinutes: 'Alert SLA', caseSlaDays: 'Case SLA',
   maxReschedules: 'Maximum re-schedules', rescheduleHours: 'Re-schedule delay', historyAlerts: 'Historical alerts shown', txnMonths: 'Transaction history window',
   eddAlertDays: 'EDD notification threshold', archiveDays: 'Archive period', reminderDays: 'Calendar reminder period', holidays: 'Holiday list',
-  autoAllocate: 'Auto-allocation', aiAgent: 'AI agent settings',
+  autoAllocate: 'Auto-allocation', aiAgent: 'AI agent settings', reportTeamEmails: 'Team email addresses',
+}
+
+/** Real address of each team a case report can be emailed to; empty keeps the demo address (never delivered). */
+function ReportTeamEmails({ cfg, setCfg, isSuper, save }: { cfg: any; setCfg: (c: any) => void; isSuper: boolean; save: () => void }) {
+  const q = useApi<{ teams: { id: string; label: string; demo: string }[]; delivery: { on: boolean; from: string | null } }>('/config/report-teams')
+  if (!q.data) return null
+  const v: Record<string, string> = cfg.reportTeamEmails ?? {}
+  return (
+    <Card title="Team email addresses for case reports" actions={isSuper && <button className="btn btn-sm btn-primary" onClick={save}>Save</button>}>
+      <div className="stack" style={{ gap: 8 }}>
+        <div className="small">Real email delivery: {q.data.delivery.on
+          ? <b style={{ color: 'var(--ok)' }}>on, sent from {q.data.delivery.from}</b>
+          : <b style={{ color: 'var(--orange-700)' }}>off: add SMTP_USER and SMTP_PASS (a Gmail app password) to the server's .env and restart the server</b>}</div>
+        <div className="form-grid">
+          {q.data.teams.map((t) => (
+            <Field key={t.id} label={t.label}>
+              <input className="input" type="email" disabled={!isSuper} placeholder={`${t.demo} (demo, not delivered)`} value={v[t.id] ?? ''} onChange={(e) => setCfg({ ...cfg, reportTeamEmails: { ...v, [t.id]: e.target.value } })} />
+            </Field>
+          ))}
+        </div>
+        <div className="small muted">Used when someone sends a case report to a team. Leave a team empty to keep its demo address, which is only recorded in the Email outbox. Members of Fraud Operations, FP&amp;I and HR / Governance also see the emails sent to their team's address in the Email outbox.</div>
+      </div>
+    </Card>
+  )
 }
 
 /** Parameterised rules (routing table FR-CASE-035, the "X" threshold, SLAs, re-schedule limits, etc.). */
@@ -114,6 +138,7 @@ export function ConfigPage() {
             })()}
           </Card>
         </div>
+        <ReportTeamEmails cfg={cfg} setCfg={setCfg} isSuper={isSuper} save={() => save('reportTeamEmails')} />
         <Card title="Holidays excluded from TAT (FR-CASE-0142)" actions={isSuper && <button className="btn btn-sm btn-primary" onClick={() => save('holidays')}>Save</button>}>
           <input className="input" disabled={!isSuper} value={cfg.holidays.join(', ')} onChange={(e) => setCfg({ ...cfg, holidays: e.target.value.split(',').map((s) => s.trim()).filter(Boolean) })} />
           <div className="small muted" style={{ marginTop: 6 }}>Format YYYY-MM-DD, comma separated. Saturday and Sunday are always excluded.</div>

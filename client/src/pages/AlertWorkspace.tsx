@@ -1,8 +1,8 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { ALERT_SUBCLASS, PRECAUTION_CATALOGUE, PREVENTION_DECISIONS } from '../../../shared/src/index'
 import { api, useAct, useApi } from '../api'
-import { AiVerdictCard, AiVerdictRail } from '../components/AiVerdict'
+import { AiVerdictCard, AiVerdictRail, type AiFill } from '../components/AiVerdict'
 import { EvidenceUpload } from '../components/Evidence'
 import { hasRole, useMe, useStored } from '../components/Layout'
 import { SectionNav } from '../components/SectionNav'
@@ -17,10 +17,13 @@ export function AlertWorkspace() {
   const meta = useApi<any>('/meta')
   const [sec, setSec] = useState(() => (ALERT_SECTIONS.includes(window.location.hash.slice(1)) ? window.location.hash.slice(1) : 'ai'))
   const [navCollapsed, setNavCollapsed] = useStored<boolean>('ws.sections.collapsed', false)
+  const [aiFill, setAiFill] = useState<AiFill | null>(null) // Approve / Reject AI decision -> Final decision form
   if (ws.isLoading) return <Loading />
   if (ws.error) return <ErrorBox error={ws.error} />
   const d = ws.data
   const a = d.alert
+  // The Final decision form is usable: the analyst holds the alert and it is not closed, re-scheduled or waiting for FP&I.
+  const canDecide = a.assigned_to === me.id && !['Closed', 'Re-scheduled', 'Referred to FP&I'].includes(a.status)
   return (
     <>
       <div className="page-head">
@@ -47,7 +50,7 @@ export function AlertWorkspace() {
           {a.dq_exceptions.length > 0 && <div className="alert-box warn"><b>Data quality exception:</b> missing {a.dq_exceptions.join(', ')} (FR-ALT-03)</div>}
           {d.sameCustomerOpen.length > 0 && <div className="alert-box info">{d.sameCustomerOpen.length} other open alert(s) for this customer: {d.sameCustomerOpen.map((x: any) => <Link key={x.id} to={`/alerts/${x.id}`} className="mono" style={{ marginRight: 8 }}>{x.id}</Link>)}. You can decide them together (FR-ALT-011).</div>}
           {/* One section at a time; inactive ones stay mounted (hidden) so unsaved edits survive a tab switch. */}
-          <div hidden={sec !== 'ai'}><AiVerdictCard alert={a} fallback={<Card title="AI analysis" id="ai"><div className="muted">No AI analysis for this alert yet. The AI panel on the right shows its status and lets you run the analysis.</div></Card>} /></div>
+          <div hidden={sec !== 'ai'}><AiVerdictCard alert={a} canDecide={canDecide} onFill={(f) => setAiFill({ ...f, n: (aiFill?.n ?? 0) + 1 })} fallback={<Card title="AI analysis" id="ai"><div className="muted">No AI analysis for this alert yet. The AI panel on the right shows its status and lets you run the analysis.</div></Card>} /></div>
           <div hidden={sec !== 'alert'}><AlertRecord d={d} /></div>
           <div hidden={sec !== 'customer'}>
             <Card title="Customer" id="customer">
@@ -100,7 +103,7 @@ export function AlertWorkspace() {
           </div>
         </div>
         <div className="stack rail">
-          <ActionPanel d={d} meta={meta.data} />
+          <ActionPanel d={d} meta={meta.data} aiFill={aiFill} />
           <AiVerdictRail alertId={a.id} />
         </div>
       </div>
@@ -215,7 +218,7 @@ export function EvidenceList({ items, canRemove }: { items: any[]; canRemove?: (
   )
 }
 
-function ActionPanel({ d, meta }: { d: any; meta: any }) {
+function ActionPanel({ d, meta, aiFill }: { d: any; meta: any; aiFill: AiFill | null }) {
   const me = useMe()
   const nav = useNavigate()
   const act = useAct()
@@ -224,6 +227,15 @@ function ActionPanel({ d, meta }: { d: any; meta: any }) {
   const [decision, setDecision] = useState('')
   const [sub, setSub] = useState('')
   const [rationale, setRationale] = useState('')
+  const [aiChoice, setAiChoice] = useState<AiFill['choice'] | null>(null)
+  const decisionRef = useRef<HTMLDivElement>(null)
+  // Approve / Reject AI decision in the AI analysis section fills this form (each click, even the same one again).
+  useEffect(() => {
+    if (!aiFill) return
+    setDecision(aiFill.decision); setSub(aiFill.sub); setRationale(aiFill.rationale); setAiChoice(aiFill.choice)
+    const el = decisionRef.current
+    if (el) { el.scrollIntoView({ behavior: 'smooth', block: 'center' }); el.classList.remove('flash'); void el.offsetWidth; el.classList.add('flash') }
+  }, [aiFill?.n])
   const [also, setAlso] = useState<string[]>([])
   const [target, setTarget] = useState('')
   const mine = a.assigned_to === me.id
@@ -277,7 +289,9 @@ function ActionPanel({ d, meta }: { d: any; meta: any }) {
               </div>
             )}
             <div className="hr" />
+            <div ref={decisionRef} className="stack" style={{ gap: 10, borderRadius: 6 }}>
             <div className="kpi-label">{isPrev ? 'Disposition (prevention)' : 'Final decision'}</div>
+            {aiChoice && <div className={`alert-box ${aiChoice === 'approve' ? 'ok' : 'warn'} small`}>{aiChoice === 'approve' ? 'Filled from the AI analysis (Approve AI decision). Check it before you submit.' : 'AI decision rejected: the other decision is set. Complete the form, then submit.'}</div>}
             <Field label="Decision" req><Select value={decision} onChange={(v) => { setDecision(v); setSub('') }} options={isPrev ? ['Approve', 'Reject'] : ['False Positive', 'Confirmed Fraud']} /></Field>
             <Field label={isPrev ? 'Reason' : 'Sub-classification'} req><Select value={sub} onChange={setSub} options={subs} disabled={!decision} /></Field>
             <Field label={isPrev ? 'Description' : 'Rationale'} req><textarea value={rationale} onChange={(e) => setRationale(e.target.value)} placeholder="Mandatory on every disposition" /></Field>
@@ -287,7 +301,8 @@ function ActionPanel({ d, meta }: { d: any; meta: any }) {
               </Field>
             )}
             {isPrev && decision === 'Approve' && a.held && <div className="small muted">Approve releases the held transaction.</div>}
-            <button className="btn btn-primary" disabled={!decision || !sub || !rationale.trim() || ['Referred to FP&I', 'Re-scheduled'].includes(a.status)} onClick={() => run(isPrev ? { kind: 'prevention_decide', decision, reason: sub, description: rationale, alsoIds: also } : { kind: 'decide', decision, subClass: sub, rationale, alsoIds: also }, 'Decision recorded and sent to DSP + CRM')}>Submit decision</button>
+            <button className="btn btn-primary" disabled={!decision || !sub || !rationale.trim() || ['Referred to FP&I', 'Re-scheduled'].includes(a.status)} onClick={() => run(isPrev ? { kind: 'prevention_decide', decision, reason: sub, description: rationale, alsoIds: also, aiChoice } : { kind: 'decide', decision, subClass: sub, rationale, alsoIds: also, aiChoice }, 'Decision recorded and sent to DSP + CRM')}>Submit decision</button>
+            </div>
             <div className="hr" />
             <div className="kpi-label">Pre-populated emails (FR-ALT-056)</div>
             <div className="row">{meta?.emailTemplates?.map((t: any) => <button key={t.id} className="btn btn-sm btn-email" title={`Send: ${t.subject}`} onClick={() => act(() => api(`/alerts/${a.id}/email`, { method: 'POST', body: { template: t.id } }), `Email sent: ${t.subject}`)}>✉ {t.step}</button>)}</div>

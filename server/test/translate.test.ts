@@ -12,7 +12,7 @@ import { resetDb, seedConfig, seedCustomers, seedUsers } from '../src/seed.js'
 import * as C from '../src/services/cases.js'
 import { REPORT_TEAMS } from '../src/services/caseReport.js'
 import { getUser } from '../src/services/common.js'
-import { buildCaseReport } from '../src/services/report.js'
+import { buildCaseReports } from '../src/services/report.js'
 import { arabicValue } from '../src/services/reportArabic.js'
 import { isTranslatable, longNumbers, translationProblem } from '../src/services/translate.js'
 import { DEFAULT_ROUTING_RULES, evaluateRouting } from '../src/workflow/routing.js'
@@ -62,12 +62,13 @@ beforeAll(async () => {
 afterAll(async () => { process.env.AI_AGENT_DISABLED = '1'; servers.forEach((s) => s.close()); await closeDb() })
 beforeEach(async () => { maskUp = true; llm = 'good'; sent = []; await exec('TRUNCATE report_translations, agent_runs') })
 
-/** The English and the Arabic half of the report, as text with "|" between paragraphs and cells, plus the raw XML. */
+/** The English and the Arabic report files, as text with "|" between paragraphs and cells, plus the Arabic file's raw XML. */
 async function parts(user: string, id: string) {
-  const xml = await (await JSZip.loadAsync(await buildCaseReport(await C.getCaseFull(U(user), id)))).file('word/document.xml')!.async('string')
-  const text = xml.replace(/<\/w:p>/g, '|').replace(/<[^>]+>/g, '').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&amp;/g, '&')
-  const at = text.indexOf('منع الاحتيال والتحقيق فيه')
-  return { en: text.slice(0, at), ar: text.slice(at), xml }
+  const files = await buildCaseReports(await C.getCaseFull(U(user), id))
+  const xmlOf = async (b: Buffer) => (await JSZip.loadAsync(b)).file('word/document.xml')!.async('string')
+  const text = (xml: string) => xml.replace(/<\/w:p>/g, '|').replace(/<[^>]+>/g, '').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&amp;/g, '&')
+  const [en, ar] = await Promise.all([xmlOf(files.en), xmlOf(files.ar)])
+  return { en: text(en), ar: text(ar), xml: ar }
 }
 async function newCase() {
   const id = await C.createCase(U('u-aisha'), { cif: customer.cif, description: `${customer.name} reported 3 transfers of AED 48,500 to a fake platform.` })
@@ -92,7 +93,7 @@ describe('fixed wording', () => {
 })
 
 describe('bilingual report', () => {
-  it('holds the report in English, then in Arabic laid out right to left; typed text is masked, translated and marked', async () => {
+  it('comes as an English file and an Arabic file laid out right to left; typed text is masked, translated and marked', async () => {
     const id = await newCase()
     const { en, ar, xml } = await parts('u-aisha', id)
     expect(en).toContain('Risk title|Crypto platform')

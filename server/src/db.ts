@@ -98,11 +98,18 @@ ALTER TABLE evidence ADD COLUMN IF NOT EXISTS removed_reason TEXT;
 CREATE INDEX IF NOT EXISTS ix_alert_events_actor ON alert_events(actor);
 CREATE INDEX IF NOT EXISTS ix_audit_actor ON audit_trail(actor);
 CREATE INDEX IF NOT EXISTS ix_outbox_related ON outbox(related_id);
--- Machine translations used in the Arabic part of the case report (services/translate.ts), kept so a text is translated once.
+-- Machine translations used in the Arabic report (services/translate.ts), kept so a text is translated once.
 CREATE TABLE IF NOT EXISTS report_translations (case_id TEXT, hash TEXT, arabic TEXT, model TEXT, created_at TEXT, PRIMARY KEY(case_id, hash));
+-- Files attached to an email, as JSON [{name, path, size}] (path points to evidence_files). Older rows use attachment_*.
+ALTER TABLE outbox ADD COLUMN IF NOT EXISTS attachments TEXT;
+-- Every address an email was sent to, and what happened to it (services/mailer.ts):
+-- kind: team | person | typed (entered by hand) | cc; status: sent | failed | demo (demo address, never delivered) | off (delivery not set up) | pending.
+CREATE TABLE IF NOT EXISTS email_recipients (id SERIAL PRIMARY KEY, outbox_id INTEGER, address TEXT, kind TEXT, label TEXT, status TEXT,
+  error TEXT, message_id TEXT, updated_at TEXT);
+CREATE INDEX IF NOT EXISTS ix_email_recipients ON email_recipients(outbox_id);
 `
 /** Every table, children first (used by the seed reset). */
-export const TABLES = ['report_translations', 'ai_analyses', 'agent_runs', 'agent_registry', 'config', 'outbox', 'recoveries', 'post_tasks', 'case_investigators', 'audit_trail', 'evidence_files', 'evidence',
+export const TABLES = ['email_recipients', 'report_translations', 'ai_analyses', 'agent_runs', 'agent_registry', 'config', 'outbox', 'recoveries', 'post_tasks', 'case_investigators', 'audit_trail', 'evidence_files', 'evidence',
   'activity_log', 'checklist_items', 'case_parties', 'case_transactions', 'cases', 'alert_events', 'alert_actions', 'alerts', 'transactions', 'customers', 'users']
 
 export type Row = Record<string, any>

@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto'
 
 export interface EmlMessage {
   from: string; to: string[]; cc?: string[]; subject: string; body: string; date: string
-  attachment?: { name: string; mime: string; data: Buffer }
+  attachments?: { name: string; mime: string; data: Buffer }[]
 }
 
 const b64Lines = (b: Buffer) => b.toString('base64').replace(/.{76}/g, '$&\r\n')
@@ -29,9 +29,9 @@ export function buildEml(m: EmlMessage): Buffer {
     `Message-ID: <${randomUUID()}@auronova.example>`, 'MIME-Version: 1.0', `Content-Type: multipart/mixed; boundary="${boundary}"`, '',
     `--${boundary}`, 'Content-Type: text/plain; charset=utf-8', 'Content-Transfer-Encoding: base64', '', text,
   ]
-  if (m.attachment) {
-    const name = m.attachment.name.replace(/[^\x20-\x7e]|["\\]/g, '_')
-    lines.push(`--${boundary}`, `Content-Type: ${m.attachment.mime}; name="${name}"`, 'Content-Transfer-Encoding: base64', `Content-Disposition: attachment; filename="${name}"`, '', b64Lines(m.attachment.data))
+  for (const a of m.attachments ?? []) {
+    const name = a.name.replace(/[^\x20-\x7e]|["\\]/g, '_')
+    lines.push(`--${boundary}`, `Content-Type: ${a.mime}; name="${name}"`, 'Content-Transfer-Encoding: base64', `Content-Disposition: attachment; filename="${name}"`, '', b64Lines(a.data))
   }
   lines.push(`--${boundary}--`, '')
   return Buffer.from(lines.join('\r\n'))

@@ -10,9 +10,14 @@ const recordPath = (id: string) => (id.startsWith('ALT-') ? `/alerts/${id}` : `/
 const NO_RECORD_START: Record<string, string> = { 'TC-C01': '/cases', 'TC-X02': '/alerts', 'TC-X03': '/process' }
 const userName = (id: string) => TEST_USERS[id]?.name ?? id
 
-/** Test-scenario pack: every alert / case situation of the agentic flow workbook, with fixed-ID records to start from. */
+/** Test-scenario pack (System Administrator only): every alert / case situation of the agentic flow workbook, with fixed-ID records to start from. */
 export function Scenarios() {
   const me = useMe()
+  if (!hasRole(me, 'SUPER_USER')) return <div className="alert-box error">Test scenarios are available to the System Administrator only.</div>
+  return <ScenarioList />
+}
+
+function ScenarioList() {
   const act = useAct()
   const qc = useQueryClient()
   const nav = useNavigate()
@@ -42,9 +47,7 @@ export function Scenarios() {
         </div>
         <div className="stack" style={{ alignItems: 'flex-end', gap: 6 }}>
           <div className="small muted">{ready} of {SCENARIOS.filter((s) => s.records.length).length} seeded scenarios ready</div>
-          {hasRole(me, 'SUPER_USER')
-            ? <button className="btn btn-accent" onClick={() => { if (confirm('Reset ALL demo data to the seeded state? Everything done since the last reset is lost.')) act(async () => { await api('/admin/reset', { method: 'POST' }); qc.clear() }, 'Demo data reset: all scenarios are ready') }}>Reset demo data</button>
-            : <button className="btn btn-outline" onClick={() => goAs('u-super', '/scenarios')}>Switch to System Administrator to reset</button>}
+          <button className="btn btn-accent" onClick={() => { if (confirm('Reset ALL demo data to the seeded state? Everything done since the last reset is lost.')) act(async () => { await api('/admin/reset', { method: 'POST' }); qc.clear() }, 'Demo data reset: all scenarios are ready') }}>Reset demo data</button>
         </div>
       </div>
       <div className="stack">
@@ -55,20 +58,19 @@ export function Scenarios() {
         {SCENARIO_GROUPS.filter((g) => list.some((s) => s.group === g)).map((g) => (
           <Card key={g} title={g} pad={false}>
             <div className="table-wrap"><table className="tbl">
-              <thead><tr><th style={{ width: 82 }}>ID</th><th>Scenario</th><th style={{ width: 110 }}>Type</th><th style={{ width: 150 }}>Start as</th><th style={{ width: 150 }}>Record</th><th style={{ width: 170 }}>State</th><th style={{ width: 150 }} /></tr></thead>
+              <thead><tr><th style={{ width: 82 }}>ID</th><th>Scenario</th><th style={{ width: 150 }}>Start as</th><th style={{ width: 150 }}>Record</th><th style={{ width: 170 }}>State</th><th style={{ width: 150 }} /></tr></thead>
               <tbody>
                 {list.filter((s) => s.group === g).flatMap((s) => [
                   <tr key={s.id}>
                     <td className="mono" style={{ fontWeight: 600 }}>{s.id}</td>
                     <td><div style={{ fontWeight: 600 }}>{s.title}</div><div className="small muted">Sheet {s.sheet} · {s.brd}</div></td>
-                    <td><Badge tone={s.kind === 'End-to-end' ? 'accent' : s.kind === 'Control check' ? 'solid' : s.kind === 'Edge case' ? 'orange' : 'outline'}>{s.kind}</Badge></td>
                     <td className="small">{userName(s.startAs)}</td>
                     <td className="mono small">{s.records.join(', ') || '–'}</td>
                     <td>{statusOf(s)}</td>
                     <td><div className="row" style={{ flexWrap: 'nowrap' }}><button className="btn btn-sm btn-accent" onClick={() => start(s)}>Start</button><button className="btn btn-sm btn-ghost" onClick={() => setOpen(open === s.id ? null : s.id)}>{open === s.id ? 'Hide' : 'Steps'}</button></div></td>
                   </tr>,
                   open === s.id && (
-                    <tr key={`${s.id}-steps`}><td colSpan={7} style={{ background: 'var(--blue-50)' }}>
+                    <tr key={`${s.id}-steps`}><td colSpan={6}style={{ background: 'var(--blue-50)' }}>
                       <div className="stack" style={{ gap: 10, padding: '6px 4px' }}>
                         <div className="small"><b>Setup:</b> {s.setup}{s.customer && <> · Customer <b>{SCENARIO_CUSTOMERS[s.customer]?.name}</b> (CIF <span className="mono">{s.customer}</span>, {SCENARIO_CUSTOMERS[s.customer]?.entity})</>}</div>
                         <div className="small"><b>Flow:</b> {s.flow}</div>
