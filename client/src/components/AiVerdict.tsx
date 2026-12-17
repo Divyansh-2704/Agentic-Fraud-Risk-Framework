@@ -1,5 +1,6 @@
 import { useState, type ReactNode } from 'react'
 import { Link } from 'react-router-dom'
+import { aiDecisionFor, ALERT_SUBCLASS, otherDecision } from '../../../shared/src/index'
 import { api, useAct, useApi } from '../api'
 import { Badge, Card, Drawer, fmtAed, fmtDate, fmtDateTime, Tabs } from './ui'
 
@@ -68,7 +69,7 @@ const Flag = ({ f }: { f: { text: string; fraud: boolean } }) => (
 /** Analyst's decision next to the AI verdict, with a mark where they differ. */
 function AnalystDecision({ alert, verdict }: { alert: any; verdict: string }) {
   if (!alert.decision) return <span className="muted">Pending</span>
-  const same = alert.decision === verdict
+  const same = alert.decision === aiDecisionFor(alert.category, verdict) // prevention: Reject = fraud, Approve = false positive
   return (
     <span className="stack" style={{ gap: 3 }}>
       <span>{alert.decision}{alert.sub_class ? <span className="small muted"> / {alert.sub_class}</span> : null}</span>
@@ -154,13 +155,43 @@ function List({ title, items, empty }: { title: string; items: string[]; empty?:
 
 const KEY_EVIDENCE = 4
 
+/** What "Approve AI decision" / "Reject AI decision" put into the Final decision form of the Actions panel. */
+export interface AiFill { decision: string; sub: string; rationale: string; choice: 'approve' | 'reject'; n: number }
+
+/** The form values for the AI's own decision, taken from the analysis already made (no new AI call). */
+export function aiApproval(alert: any, a: any): Omit<AiFill, 'choice' | 'n'> | null {
+  const decision = aiDecisionFor(alert.category, a?.verdict)
+  if (!decision) return null
+  const r = a.result ?? {}
+  const sub = alert.category === 'Prevention'
+    ? (decision === 'Approve' ? 'False positive' : 'Confirmed fraud') // the prevention reason that is the verdict itself
+    : (ALERT_SUBCLASS as Record<string, string[]>)[decision]?.includes(r.suggested_sub_classification) ? r.suggested_sub_classification : ''
+  return { decision, sub, rationale: String(r.draft_rationale ?? '').trim() }
+}
+
+/** Approve / Reject the AI decision: fills the Final decision form in Actions. The analyst still submits it. */
+function DecideWithAi({ alert, a, onFill }: { alert: any; a: any; onFill: (f: Omit<AiFill, 'n'>) => void }) {
+  const ok = aiApproval(alert, a)
+  if (!ok) return <div className="ai-decide"><span className="small muted">The AI was inconclusive, so there is no decision to approve or reject. Decide in the Actions panel.</span></div>
+  const other = otherDecision(alert.category, ok.decision)
+  return (
+    <div className="ai-decide">
+      <div className="row" style={{ gap: 8 }}>
+        <button type="button" className="btn btn-sm btn-primary" title={`Fills the Final decision in Actions: ${ok.decision}${ok.sub ? ` / ${ok.sub}` : ''}, with the AI's draft rationale`} onClick={() => onFill({ ...ok, choice: 'approve' })}>✓ Approve AI decision</button>
+        <button type="button" className="btn btn-sm" title={`Fills the Final decision in Actions with ${other}; you add the ${alert.category === 'Prevention' ? 'reason' : 'sub-classification'} and rationale`} onClick={() => onFill({ decision: other, sub: '', rationale: '', choice: 'reject' })}>✕ Reject AI decision</button>
+      </div>
+      <div className="small muted">Approve fills <b>{ok.decision}{ok.sub ? ` / ${ok.sub}` : ''}</b> and the AI's rationale into the Final decision in Actions. Reject sets <b>{other}</b> for you to complete. Check the form, then submit it yourself.</div>
+    </div>
+  )
+}
+
 /**
- * The AI analysis section of the alert page, kept short on purpose: one table row with what an analyst needs to decide
- * (verdict, fraud type, the key reason, customer, amount, analyst, analyst vs AI), then the strongest evidence as one line
- * each. Everything else (all evidence with sources, flags, gaps, next steps, draft rationale, the masked model input)
- * opens in a side drawer.
+ * The AI analysis section of the alert page, read top to bottom: a verdict banner (verdict, confidence, fraud type, the key
+ * reason and flags), one line of alert facts, the strongest evidence as a list, then Approve / Reject AI decision for the
+ * analyst working the alert. Everything else (all evidence with sources, flags, gaps, next steps, draft rationale, the
+ * masked model input) opens in a side drawer.
  */
-export function AiVerdictCard({ alert, fallback = null }: { alert: any; fallback?: ReactNode }) {
+export function AiVerdictCard({ alert, fallback = null, canDecide = false, onFill }: { alert: any; fallback?: ReactNode; canDecide?: boolean; onFill?: (f: Omit<AiFill, 'n'>) => void }) {
   const q = useAnalysis(alert.id)
   const [open, setOpen] = useState(false)
   const a = q.data?.analysis
@@ -168,50 +199,40 @@ export function AiVerdictCard({ alert, fallback = null }: { alert: any; fallback
   const r = a.result
   const ev: any[] = r.evidence ?? []
   const flags = topFlags(r, a.verdict)
+  const tone = TONE[a.verdict as Verdict]
+  const type = r.suggested_sub_classification || alert.typology
   return (
     <Card id="ai" title={<span>✦ AI analysis</span>}
       actions={<button type="button" className="btn btn-sm btn-primary" onClick={() => setOpen(true)}>View full analysis</button>}>
-      {/* Two bands of four columns so the whole row fits the middle column without sideways scrolling. */}
-      <table className="tbl ai-table ai-facts" aria-label="AI analysis summary">
-        <tbody>
-          <tr className="ai-head"><th scope="col">Alert ID</th><th scope="col">Alert details</th><th scope="col">Fraud type</th><th scope="col">AI verdict</th></tr>
-          <tr>
-            <td className="mono">{alert.id}</td>
-            <td><Short text={alert.rule_name ?? ''} max={40} /><div className="small muted">{alert.alert_type} · {fmtDate(alert.created_at)}</div></td>
-            <td>{r.suggested_sub_classification || alert.typology || '–'}{r.suggested_sub_classification && alert.typology && <div className="small muted">Alert: {alert.typology}</div>}</td>
-            <td><Badge tone={TONE[a.verdict as Verdict]}>{a.verdict}</Badge><div className="small muted">{a.confidence}% confidence</div></td>
-          </tr>
-          <tr className="ai-head"><th scope="col">Customer</th><th scope="col">Amount</th><th scope="col">Analyst</th><th scope="col">Analyst decision</th></tr>
-          <tr>
-            <td>{alert.customer_name}<div className="small muted mono">{alert.cif}</div></td>
-            <td><b>{fmtAed(alert.txn_amount)}</b></td>
-            <td>{alert.assigned_name ?? <span className="muted">Unassigned</span>}</td>
-            <td><AnalystDecision alert={alert} verdict={a.verdict} /></td>
-          </tr>
-          <tr className="ai-details-row">
-            <td colSpan={4}>
-              <div className="kpi-label" style={{ marginBottom: 3 }}>Details: why the AI says {a.verdict.toLowerCase()}</div>
-              <div className="ai-reason-inline"><Short text={keyReason(r, a.verdict)} max={140} /></div>
-              {flags.length > 0 && <div style={{ marginTop: 4 }}>{flags.map((f, i) => <Flag key={i} f={f} />)}</div>}
-            </td>
-          </tr>
-        </tbody>
-      </table>
+      <section className={`ai-banner ${tone}`} aria-label="AI verdict">
+        <div className="ai-banner-top">
+          <span className="ai-verdict">{a.verdict}</span>
+          <span className="ai-conf" title={`${a.confidence}% confidence`}><span className="ai-conf-bar"><span style={{ width: `${a.confidence}%` }} /></span><b>{a.confidence}%</b> confidence</span>
+          {type && <span className="ai-type">{type}{r.suggested_sub_classification && alert.typology && r.suggested_sub_classification !== alert.typology ? <span className="muted"> · alert: {alert.typology}</span> : null}</span>}
+        </div>
+        <p className="ai-why"><b>Why:</b> <Short text={keyReason(r, a.verdict)} max={260} /></p>
+        {flags.length > 0 && <div>{flags.map((f, i) => <Flag key={i} f={f} />)}</div>}
+      </section>
       {r.guardrail_notes?.length > 0 && <div className="alert-box warn" style={{ marginTop: 10 }}><div title={r.guardrail_notes.join('\n')}>⚠ {clip(r.guardrail_notes[0], 140)}</div></div>}
+      <dl className="ai-facts-line" aria-label="Alert facts">
+        <div><dt>Alert</dt><dd><span className="mono">{alert.id}</span> · <Short text={alert.rule_name ?? ''} max={40} /> · {fmtDate(alert.created_at)}</dd></div>
+        <div><dt>Customer</dt><dd>{alert.customer_name} <span className="muted mono">({alert.cif})</span></dd></div>
+        <div><dt>Amount</dt><dd><b>{fmtAed(alert.txn_amount)}</b></dd></div>
+        <div><dt>Analyst</dt><dd>{alert.assigned_name ?? <span className="muted">Unassigned</span>}</dd></div>
+        <div><dt>Decision</dt><dd><AnalystDecision alert={alert} verdict={a.verdict} /></dd></div>
+      </dl>
       <div className="kpi-label" style={{ margin: '14px 0 6px' }}>Key evidence (strongest first)</div>
-      <div className="table-wrap">
-        <table className="tbl ai-table" aria-label="Key evidence">
-          <thead><tr><th>Finding</th><th>Points to</th></tr></thead>
-          <tbody>
-            {ev.slice(0, KEY_EVIDENCE).map((e, i) => (
-              <tr key={i}>
-                <td><Short text={e.finding} max={100} />{!e.verified && <> <Badge tone="orange">Source not found</Badge></>}</td>
-                <td style={{ minWidth: 90 }}><span className={`ai-dir ${DIR[e.direction]?.tone ?? 'grey'}`}>{DIR[e.direction]?.icon} {DIR[e.direction]?.short ?? e.direction}</span><div className="small muted">{e.weight}</div></td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
+      <ul className="ai-evidence" aria-label="Key evidence">
+        {ev.slice(0, KEY_EVIDENCE).map((e, i) => (
+          <li key={i} className={DIR[e.direction]?.tone ?? 'grey'}>
+            <span className={`ai-dir ${DIR[e.direction]?.tone ?? 'grey'}`}>{DIR[e.direction]?.icon} {DIR[e.direction]?.short ?? e.direction}</span>
+            <span className="ai-ev-text"><Short text={e.finding} max={150} />{!e.verified && <> <Badge tone="orange">Source not found</Badge></>}</span>
+            {e.weight && <span className="ai-weight">{e.weight}</span>}
+          </li>
+        ))}
+        {!ev.length && <li className="grey"><span className="ai-ev-text muted">No evidence listed.</span></li>}
+      </ul>
+      {canDecide && onFill && <DecideWithAi alert={alert} a={a} onFill={onFill} />}
       <div className="row between small" style={{ marginTop: 10 }}>
         <span className="muted">{a.model} · analysed {fmtDateTime(a.finished_at)} · personal data masked before the call</span>
         <button type="button" className="btn btn-sm btn-ghost" onClick={() => setOpen(true)}>{ev.length > KEY_EVIDENCE ? `All ${ev.length} evidence points, flags and rationale →` : 'Flags, next steps and rationale →'}</button>

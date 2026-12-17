@@ -146,6 +146,14 @@ textarea { resize: vertical; min-height: 70px; }
 .check { display: inline-flex; align-items: center; gap: 7px; font-size: 13px; cursor: pointer; }
 .pick-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(330px, 1fr)); gap: 8px 16px; border: 0; margin: 0; padding: 0; }
 .pick-list legend { margin-bottom: 6px; }
+/* Addresses typed by hand in the "Send report" dialog: one chip per address, the input grows after them */
+.email-box { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; border: 1px solid var(--border); border-radius: 4px; padding: 6px 8px; background: #fff; cursor: text; min-height: 40px; }
+.email-box:focus-within { outline: 2px solid var(--orange-100); border-color: var(--orange); }
+.email-box.invalid { border-color: var(--red); }
+.email-box input { flex: 1; min-width: 220px; border: 0; outline: 0; padding: 4px 2px; font: inherit; color: var(--text); background: transparent; box-shadow: none; }
+.email-chip { display: inline-flex; align-items: center; gap: 4px; background: var(--blue-100); color: var(--navy); border-radius: 999px; padding: 3px 4px 3px 10px; font-size: 12.5px; font-weight: 600; }
+.email-chip button { border: 0; background: transparent; color: var(--navy); cursor: pointer; font-size: 15px; line-height: 1; padding: 0 5px; border-radius: 999px; }
+.email-chip button:hover { background: var(--orange-100); }
 .check input { accent-color: var(--orange); width: 15px; height: 15px; }
 
 .badge { display: inline-flex; align-items: center; gap: 5px; padding: 2px 8px; border-radius: 4px; font-size: 11.5px; font-weight: 600; background: var(--blue-100); color: var(--navy); white-space: nowrap; letter-spacing: .2px; }
@@ -358,19 +366,38 @@ tr.auto td:first-child { box-shadow: inset 3px 0 0 var(--auto-border); }
 .timeline li.mine::before { border-color: var(--orange-deep); background: var(--orange); top: 8px; }
 .trail-key { display: inline-block; width: 12px; height: 12px; border-radius: 3px; background: var(--orange-50); border: 1px solid var(--orange); vertical-align: -1px; }
 
-/* AI analysis: short table on the alert page, full detail in a side drawer */
+/* AI analysis section of the alert page: verdict banner, fact line, evidence list, Approve / Reject AI decision */
+.ai-banner { border-left: 5px solid var(--orange-700); background: var(--orange-50); border-radius: 6px; padding: 12px 14px; }
+.ai-banner.red { border-left-color: var(--red); background: #fdf1f1; }
+.ai-banner.ok { border-left-color: var(--ok); background: #eef8f2; }
+.ai-banner-top { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 18px; }
+.ai-verdict { font-size: 17px; font-weight: 800; letter-spacing: .3px; text-transform: uppercase; color: var(--orange-700); }
+.ai-banner.red .ai-verdict { color: var(--red); }
+.ai-banner.ok .ai-verdict { color: var(--ok); }
+.ai-conf { display: inline-flex; align-items: center; gap: 6px; font-size: 12.5px; color: var(--text); }
+.ai-conf-bar { display: inline-block; width: 90px; height: 7px; background: rgba(28, 32, 69, .1); border-radius: 4px; overflow: hidden; }
+.ai-conf-bar span { display: block; height: 100%; background: var(--orange-700); }
+.ai-banner.red .ai-conf-bar span { background: var(--red); }
+.ai-banner.ok .ai-conf-bar span { background: var(--ok); }
+.ai-type { font-size: 13px; font-weight: 600; color: var(--navy-900); }
+.ai-why { margin: 8px 0 4px; font-size: 13.5px; line-height: 1.5; color: var(--navy-900); }
+.ai-facts-line { display: flex; flex-wrap: wrap; gap: 6px 22px; margin: 12px 0 0; padding: 10px 2px 0; border-top: 1px solid #eef0f8; }
+.ai-facts-line > div { min-width: 0; }
+.ai-facts-line dt { font-size: 10.5px; font-weight: 700; text-transform: uppercase; letter-spacing: .5px; color: var(--muted, #6b6f86); }
+.ai-facts-line dd { margin: 1px 0 0; font-size: 13px; overflow-wrap: anywhere; }
+.ai-evidence { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.ai-evidence li { display: flex; align-items: baseline; gap: 10px; padding: 7px 10px; border-radius: 5px; border-left: 3px solid #c9ccdc; background: #f8f9fc; font-size: 13px; }
+.ai-evidence li.red { border-left-color: var(--red); }
+.ai-evidence li.ok { border-left-color: var(--ok); }
+.ai-evidence .ai-dir { flex: 0 0 104px; white-space: nowrap; }
+.ai-ev-text { flex: 1; min-width: 0; }
+.ai-weight { flex: 0 0 auto; font-size: 11px; font-weight: 600; color: var(--muted, #6b6f86); text-transform: capitalize; }
+.ai-decide { display: flex; flex-direction: column; gap: 6px; margin-top: 12px; padding: 10px 12px; border: 1px dashed var(--border); border-radius: 6px; }
+.flash { animation: flash 1.6s ease-out; }
+@keyframes flash { 0%, 30% { box-shadow: 0 0 0 3px var(--orange); } 100% { box-shadow: 0 0 0 0 transparent; } }
+/* AI panel in the right rail and the full-analysis drawer */
 .nowrap { white-space: nowrap; }
-.ai-table { font-size: 12.5px; }
-.ai-table th { padding: 8px 10px; }
-.ai-table td { padding: 8px 10px; }
-.ai-details-row td { background: var(--orange-50); border-bottom: 0; }
-.ai-facts { table-layout: fixed; border: 1px solid var(--border); border-radius: 6px; }
-.ai-facts td { border-bottom: 1px solid #eef0f8; overflow-wrap: break-word; } /* whole words wrap; only an over-long token (IBAN, ID) is split */
-.ai-facts .badge, .ai-table .badge { white-space: normal; max-width: 100%; line-height: 1.3; } /* "Confirmed Fraud" wraps inside a narrow column instead of spilling out */
-.ai-table .ai-dir { white-space: normal; }
 .risk-l1 td { background: var(--blue-50); }
-.ai-facts tr.ai-head th { background: var(--blue-50); white-space: normal; }
-.ai-reason-inline { font-weight: 600; color: var(--navy-900); font-size: 13px; }
 .ai-reason { margin: 0; color: var(--text); font-size: 13px; font-weight: 600; }
 .ai-flag { display: inline-block; font-size: 11.5px; font-weight: 600; border-radius: 999px; padding: 2px 8px; margin: 2px 6px 2px 0; white-space: nowrap; max-width: 100%; overflow: hidden; text-overflow: ellipsis; vertical-align: middle; }
 .ai-flag.fraud { background: #fdecec; color: var(--red); }

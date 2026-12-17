@@ -8,11 +8,12 @@ import * as AI from './services/ai.js'
 import { rebalance } from './services/allocation.js'
 import { autofillCase, markChecked } from './services/autofill.js'
 import * as C from './services/cases.js'
-import { getUser, hasRole, HttpError, listUsers, forbidden, bad, notFound, canSeeCase, emailVisibleTo, runAsActor } from './services/common.js'
+import { getUser, hasRole, HttpError, listUsers, forbidden, bad, notFound, canSeeCase, REPORT_TEAMS, runAsActor } from './services/common.js'
 import * as ACT from './services/activity.js'
 import { dashboard, processCounts } from './services/dashboard.js'
-import { outboxAttachment, reportEmailDraft, sendCaseReport } from './services/caseReport.js'
-import { buildCaseReport, DOCX_MIME, reportFileName } from './services/report.js'
+import { listOutbox, outboxAttachment, reportEmailDraft, sendCaseReport } from './services/caseReport.js'
+import { isEmail, mailSetup } from './services/mailer.js'
+import { buildCaseReport, DOCX_MIME, reportFileName, reportLang } from './services/report.js'
 import { scenarioRecordIds } from '../../shared/src/scenarios.js'
 import { seedAll } from './seed.js'
 
@@ -26,7 +27,7 @@ const h = (fn: H) => async (req: Request, res: Response, next: NextFunction) => 
   } catch (e) { next(e) }
 }
 
-const CONFIG_KEYS = ['routingRules', 'afsThresholdAed', 'slaMinutes', 'caseSlaDays', 'maxReschedules', 'rescheduleHours', 'historyAlerts', 'txnMonths', 'eddAlertDays', 'archiveDays', 'reminderDays', 'autoAllocate', 'scenarios', 'precautionMapping', 'checklistByCategory', 'reportableByCategory', 'holidays', 'aiAgent', 'autofill']
+const CONFIG_KEYS = ['routingRules', 'afsThresholdAed', 'slaMinutes', 'caseSlaDays', 'maxReschedules', 'rescheduleHours', 'historyAlerts', 'txnMonths', 'eddAlertDays', 'archiveDays', 'reminderDays', 'autoAllocate', 'scenarios', 'precautionMapping', 'checklistByCategory', 'reportableByCategory', 'holidays', 'aiAgent', 'autofill', 'reportTeamEmails']
 
 export function createApp() {
   const app = express()
@@ -55,7 +56,8 @@ export function createApp() {
   })))
 
   // ---------- Test-scenario pack ----------
-  app.get('/api/scenarios/status', h(async () => {
+  app.get('/api/scenarios/status', h(async (req) => {
+    if (!hasRole(req.user, 'SUPER_USER')) throw forbidden('Test scenarios are for the System Administrator only.')
     const rows = [...await all<{ id: string; status: string }>('SELECT id, status FROM alerts'), ...await all<{ id: string; status: string }>('SELECT id, status FROM cases')]
     const st = new Map(rows.map((r) => [r.id, r.status]))
     return Object.fromEntries(scenarioRecordIds().map((id) => [id, st.get(id) ?? null]))
@@ -68,11 +70,25 @@ export function createApp() {
 
   // ---------- Config (FR-CASE-035 "X" configurable by FP&I; others super user) ----------
   app.get('/api/config', h(() => Object.fromEntries(CONFIG_KEYS.map((k) => [k, getConfig(k, null)]))))
+  // Report teams with their demo addresses, and whether real email delivery is set up in .env (never the password).
+  app.get('/api/config/report-teams', h(() => ({ teams: REPORT_TEAMS.map((t) => ({ id: t.id, label: t.label, demo: t.email })), delivery: mailSetup() })))
   app.put('/api/config/:key', h(async (req) => {
     const key = req.params.key
     if (!CONFIG_KEYS.includes(key)) throw notFound('Unknown config key')
     const fpiAllowed = ['afsThresholdAed', 'routingRules', 'checklistByCategory']
     if (!hasRole(req.user, 'SUPER_USER') && !(fpiAllowed.includes(key) && hasRole(req.user, 'FPI_APPROVER', 'FPI_REVIEWER'))) throw forbidden('Not allowed to change this setting.')
+    if (key === 'reportTeamEmails') { // team -> real address; an empty address means the demo address
+      const v = req.body.value ?? {}
+      if (typeof v !== 'object' || Array.isArray(v)) throw bad('Expected an address for each team.')
+      const clean: Record<string, string> = {}
+      for (const [team, addr] of Object.entries(v)) {
+        if (!REPORT_TEAMS.some((t) => t.id === team)) throw bad(`Unknown team "${team}".`)
+        const a = String(addr ?? '').trim()
+        if (a && !isEmail(a)) throw bad(`"${a.slice(0, 80)}" is not a valid email address.`)
+        if (a) clean[team] = a
+      }
+      req.body.value = clean
+    }
     await setConfig(key, req.body.value, req.user.id)
     return { ok: true }
   }))
@@ -147,18 +163,21 @@ export function createApp() {
   app.post('/api/cases/:id/investigators/done', h((req) => C.markCoDone(req.user, req.params.id, req.body.stage ?? 'INVESTIGATION', req.body.done !== false)))
   app.post('/api/cases/:id/recoveries', h((req) => C.createRecovery(req.user, req.params.id, req.body)))
   app.post('/api/cases/:id/recoveries/:rid/decide', h((req) => C.decideRecovery(req.user, req.params.id, Number(req.params.rid), !!req.body.approve, String(req.body.comment ?? ''))))
-  app.get('/api/cases/:id/report.docx', h(async (req, res) => { // FR-CASE-061/062: on-demand report of the steps done so far, in Word
+  app.get('/api/cases/:id/report.docx', h(async (req, res) => { // FR-CASE-061/062: on-demand report of the steps done so far, in Word (?lang=en|ar)
     const full = await C.getCaseFull(req.user, req.params.id)
-    const buf = await buildCaseReport(full)
-    res.attachment(reportFileName(full.case)).type(DOCX_MIME).send(buf)
+    const lang = reportLang(req.query.lang)
+    const buf = await buildCaseReport(full, lang)
+    res.attachment(reportFileName(full.case, lang)).type(DOCX_MIME).send(buf)
   }))
   // Send the report of the step just completed to the chosen teams: drafted email, then send.
   app.get('/api/cases/:id/report-email', h((req) => reportEmailDraft(req.user, req.params.id)))
   app.post('/api/cases/:id/report-email', h((req) => sendCaseReport(req.user, req.params.id, req.body ?? {})))
-  app.get('/api/outbox/:id/attachment', h(async (req, res) => {
-    const f = await outboxAttachment(req.user, Number(req.params.id))
+  const attachment = (n: number) => h(async (req, res) => {
+    const f = await outboxAttachment(req.user, Number(req.params.id), n)
     res.attachment(f.name).type(DOCX_MIME).send(f.data)
-  }))
+  })
+  app.get('/api/outbox/:id/attachment', attachment(0)) // first file (links in older emails)
+  app.get('/api/outbox/:id/attachments/:n', (req, res, next) => attachment(Number(req.params.n) || 0)(req, res, next))
 
   app.post('/api/evidence/:id/remove', h((req) => C.removeEvidence(req.user, Number(req.params.id), req.body?.reason)))
   app.get('/api/evidence/:id/download', h(async (req, res) => {
@@ -177,11 +196,7 @@ export function createApp() {
   app.get('/api/post-tasks', h((req) => C.listPostTasks(req.user)))
   app.put('/api/post-tasks/:id', h((req) => C.updatePostTask(req.user, req.params.id, req.body)))
   app.get('/api/calendar', h((req) => C.calendar(req.user)))
-  app.get('/api/outbox', h(async (req) => {
-    const rows = await all('SELECT * FROM outbox ORDER BY ts DESC, id DESC LIMIT 1000')
-    // Managers / super user see everything; others see mail sent to them or to their team mailbox (fraud.ops@, fpi.team@, hr.governance@).
-    return (hasRole(req.user, 'SUPER_USER', 'MANAGER') ? rows : rows.filter((r) => emailVisibleTo(req.user, r))).slice(0, 300)
-  }))
+  app.get('/api/outbox', h((req) => listOutbox(req.user)))
   // Type-ahead for the global search box: top matches across cases and alerts (live and history), Chinese wall applied.
   app.get('/api/search/suggest', h(async (req) => {
     const q = String(req.query.q ?? '').trim()

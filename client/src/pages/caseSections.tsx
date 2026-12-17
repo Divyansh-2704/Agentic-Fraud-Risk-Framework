@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { DROPDOWNS, PRECAUTION_CATALOGUE, RISK_CATEGORIES } from '../../../shared/src/index'
 import { api, useAct, useApi } from '../api'
 import { EvidenceUpload } from '../components/Evidence'
-import { GenerateReportButton } from '../components/SendReport'
+import { ReportButtons } from '../components/SendReport'
 import { useMe } from '../components/Layout'
 import { Badge, Card, DataTable, Field, fmtAed, fmtDate, fmtDateTime, fmtNum, Modal, Select, StatusBadge } from '../components/ui'
 import { EvidenceList } from './AlertWorkspace'
@@ -436,9 +436,9 @@ export function ReportSection(p: SecProps) {
   const c = p.full.case
   const findings = p.full.activityLog.filter((l: any) => l.include_in_report)
   return (
-    <Card title="Fraud investigation report (FR-CASE-061/062)" actions={<GenerateReportButton className="btn btn-accent" c={c} save={p.dirty && p.editable ? p.save : undefined} />}>
+    <Card title="Fraud investigation report (FR-CASE-061/062)" actions={<ReportButtons className="btn btn-accent" c={c} save={p.dirty && p.editable ? p.save : undefined} />}>
       <div className="stack">
-        <div className="alert-box info">The report is one Word file with the full report in English, then in Arabic. It covers the steps done so far: the case data, the findings ticked "Include in final report", the financial impact and the recommendation. Whoever completes a step can send its report to the teams they choose (Workflow card). In the Arabic part, typed text is machine translated and marked with *. AI narrative drafting is planned for the Investigation Copilot (agent #8).</div>
+        <div className="alert-box info">The report comes as two Word files with the same content: one in English and one in Arabic (right to left). It covers the steps done so far: the case data, the findings ticked "Include in final report", the financial impact and the recommendation. Whoever completes a step can email both files to the teams and addresses they choose (Workflow card). In the Arabic file, typed text is machine translated and marked with *. AI narrative drafting is planned for the Investigation Copilot (agent #8).</div>
         <dl className="kv"><dt>Findings included</dt><dd>{findings.length}</dd><dt>Final report email</dt><dd>{c.report_email_at ? fmtDateTime(c.report_email_at) : c.closed ? 'Not sent yet' : 'Sent by the person who closes the case'}</dd></dl>
         {findings.map((l: any) => <div key={l.id} className="small">• {l.finding || l.description} <span className="muted">({l.date})</span></div>)}
       </div>

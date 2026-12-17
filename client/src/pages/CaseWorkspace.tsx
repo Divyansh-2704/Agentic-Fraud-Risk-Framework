@@ -6,7 +6,7 @@ import { api, getUserId, useAct, useApi } from '../api'
 import { AiAssist } from '../components/AiAssist'
 import { hasRole, useMe, useStored } from '../components/Layout'
 import { SectionNav } from '../components/SectionNav'
-import { GenerateReportButton, SendReportBox } from '../components/SendReport'
+import { ReportButtons, SendReportBox } from '../components/SendReport'
 import { Badge, Card, CommentModal, ConfirmModal, ErrorBox, Field, fmtAed, fmtDateTime, fmtDur, Loading, PriorityBadge, Select, StatusBadge, useToast } from '../components/ui'
 import { ownerLabel } from './CaseList'
 import * as S from './caseSections'
@@ -72,7 +72,7 @@ function CaseView({ full }: { full: any }) {
           <p>{c.customer_name ?? 'No customer yet'} {c.cif && <>· CIF <span className="mono">{c.cif}</span></>} · {c.entity} · {c.risk_l1 ?? 'Unclassified'}{c.risk_title ? ` / ${c.risk_title}` : ''} · {c.complexity ?? '–'} · TAT {fmtDur(c.tat_ms)}</p>
         </div>
         <div className="row">
-          <GenerateReportButton c={c} save={dirty && editable ? save : undefined} />
+          <ReportButtons c={c} save={dirty && editable ? save : undefined} />
         </div>
       </div>
       {!wb ? (

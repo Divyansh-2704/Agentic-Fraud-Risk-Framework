@@ -84,8 +84,8 @@ The script checks the PostgreSQL connection, type-checks, runs both suites below
 
 | Suite | Tests | Covers |
 |---|---|---|
-| Server (Vitest, `server/test`) | 193 | 23 workflow-rule tests; 9 API end-to-end tests (alert to closed case, recovery, re-open); scenario-pack tests (every scenario's start state and outcome, plus the UAT issues-log fixes); allocation, AI agent, case auto-fill and employee-activity and evidence-removal tests |
-| UI (Playwright + Chromium, `e2e-ui/`) | 91 | Every scenario's **Start** button opens the right record in the right state; TC-A01 and TC-A02 end to end through the screens; one check per issue in the UAT issues log; allocation, AI panel, auto-fill, collapsible navigation and Employee activity |
+| Server (Vitest, `server/test`) | 204 | 23 workflow-rule tests; 9 API end-to-end tests (alert to closed case, recovery, re-open); scenario-pack tests (every scenario's start state and outcome, plus the UAT issues-log fixes); allocation, AI agent, case auto-fill and employee-activity, evidence-removal, case-report and email-delivery tests |
+| UI (Playwright + Chromium, `e2e-ui/`) | 93 | Every scenario's **Start** button opens the right record in the right state; TC-A01 and TC-A02 end to end through the screens; one check per issue in the UAT issues log; allocation, AI panel, auto-fill, collapsible navigation, Employee activity, case reports, AI decision buttons and admin-only Test scenarios |
 
 The UI tests start their own API and UI on ports 4100 and 5273, so they can run while `npm run dev` is open.
 ## Test scenarios (UAT pack)
@@ -103,7 +103,7 @@ The UI tests start their own API and UI on ports 4100 and 5273, so they can run 
 | X · Cross-cutting | Chinese wall, search, MI |
 
 - Each scenario has its own synthetic customer (CIF `88xxxxx`) and a fixed-ID record (`ALT-TC-A01`, `FC-TC-C04`, `WB-TC-E03`…) already placed at the start of the test.
-- **In the app:** Overview > **Test scenarios** lists them with a Ready / Already run indicator. **Start** switches to the right user and opens the record. System Administrator can **Reset demo data**.
+- **In the app (System Administrator only):** Overview > **Test scenarios** lists them with a Ready / Already run indicator. **Start** switches to the right user and opens the record; switch back to System Administrator (top right) to return to the list. **Reset demo data** re-seeds everything.
 - **In Excel:** `docs/Agentic-Fraud-Test-Scenarios.xlsx` has the scenario index, step-by-step instructions with Pass / Fail columns, a status flow chart per scenario, a coverage matrix, users and customers.
 - The catalogue lives in `shared/src/scenarios.ts`. The seed (`server/src/scenarios.ts`), the page, the tests (`server/test/scenarios.test.ts`) and the Excel generator (`scripts/build-test-guide.ts`) all read it.
 
@@ -145,7 +145,7 @@ Use the selector in the top right to switch user. Login is a demo `X-User` heade
 - Chinese wall: entity-level access, Fraud Ops cannot see whistleblower cases, FP&I can view all alerts.
 - A comment is required on every routing action.
 - Full audit trail and **Show Diff** (previous vs new value).
-- Every email goes to the **Email outbox**, a simulated Outlook.
+- Every email goes to the **Email outbox**. Report emails are also delivered for real when Gmail is set up (see Case reports).
 
 ## Architecture
 
@@ -178,7 +178,7 @@ The seed drives every case through the **same services the API uses**, so the au
 | CRM EDD | Simulated. The SR fails for a CIF starting `NEW`, to show FR-ALT-025 |
 | Feature Store / Finacle / HRMS | Seeded tables, plus the HRMS list in config |
 | OpenPages / FIU | "Push" generates a reference ID |
-| Outlook | `outbox` table. Users see mail to them and to their team mailbox (fraud.ops@, fpi.team@, hr.governance@) |
+| Outlook | `outbox` table. Users see mail to them and to their team mailbox (fraud.ops@, fpi.team@, hr.governance@, or the team's real address). Report emails go out over SMTP (Gmail) when set up |
 | Maktaba | Link by reference |
 
 ## Navigation
@@ -191,17 +191,33 @@ The seed drives every case through the **same services the API uses**, so the au
 
 ## Case reports
 
-- **Generate report.** Every case page has **Generate report (.docx)** at every step, for whistleblower cases too. An open case gives an *interim* report: a Progress table (each step, who completed it and when) and the sections reached so far. Fields nobody filled in print as "Not provided"; an entered 0 prints as AED 0.00.
-- **English and Arabic.** One Word file holds the full report in English, then in Arabic, laid out right to left. Headings, statuses, risk categories, checklist items and workflow actions come from a fixed dictionary (`server/src/services/reportArabic.ts`). Names, IDs, file names and amounts stay as recorded.
-- **Typed text in the Arabic part** (description, findings, recommendation, comments) is translated by Claude and marked with `*`. Names, accounts, IDs and phone numbers are masked first by the same masking service as the AI agent. A translation that loses a masked value or a number is rejected. Each text is translated once per case and saved (`report_translations` table).
+- **Report (English) and Report (Arabic).** Every case page has both buttons at every step, for whistleblower cases too. An open case gives an *interim* report: a Progress table (each step, who completed it and when) and the sections reached so far. Fields nobody filled in print as "Not provided"; an entered 0 prints as AED 0.00.
+- **Two files, same content.** The English file and the Arabic file (laid out right to left) are separate Word documents. Arabic headings, statuses, risk categories, checklist items and workflow actions come from a fixed dictionary (`server/src/services/reportArabic.ts`). Names, IDs, file names and amounts stay as recorded.
+- **Typed text in the Arabic file** (description, findings, recommendation, comments) is translated by Claude and marked with `*`. Names, accounts, IDs and phone numbers are masked first by the same masking service as the AI agent. A translation that loses a masked value or a number is rejected. Each text is translated once per case and saved (`report_translations` table).
 - **When text is not translated.** Whistleblower text is never sent. Neither is text typed in Arabic or another non-Latin script, because masking only recognises names in English text. If the AI or the masking service is off, the report is still produced, with the typed text as written and a note that says so. Switching the AI agent off in Configuration also switches this translation off.
-- **Send report to teams.** Whoever completed the last step gets this button in the Workflow card until the next hand-over (the System Administrator always has it). The system drafts the subject and message and suggests the next team; the user edits them, ticks teams and / or people who can open the case, and sends. The Word report is attached.
-- **At closure** the final report is saved in the evidence vault automatically, but it is emailed only when the closing user sends it. The email carries exactly the saved file.
-- **What is kept.** The outbox email with a downloadable attachment, the report sent (vault folder *Step reports*), the email as a real `.eml` that opens in Outlook (folder *Emails*), and an audit-trail entry with the recipients.
-- **Whistleblower cases.** Fraud Operations, Business unit, Compliance and Op Risk cannot view these cases. Sending them the report needs a confirmed confidentiality warning, which is checked on the server and recorded in the audit trail. The drafted email has no case details, and the attachment opens only for its recipients and people who can open the case.
+- **Send report to teams.** Whoever completed the last step gets this button in the Workflow card until the next hand-over (the System Administrator always has it). The system drafts the subject and message and suggests the next team. The user edits them, ticks teams, types any other addresses in **Add email addresses** (paste a list, or pick one used before), adds colleagues who can open the case, and sends. Both report files are attached.
+- **At closure** both final report files are saved in the evidence vault automatically, but they are emailed only when the closing user sends them. The email carries exactly the saved files.
+- **What is kept.** The outbox email with both files downloadable, the reports sent (vault folder *Step reports*), the email as a real `.eml` that opens in Outlook (folder *Emails*), every address the email went to with its delivery result (`email_recipients` table, shown in the Email outbox), and audit-trail entries with the recipients and the delivery result.
+- **Whistleblower cases.** Fraud Operations, Business unit, Compliance and Op Risk cannot view these cases, and nor can anyone reached through a typed address. Sending them the report needs a confirmed confidentiality warning, which is checked on the server and recorded in the audit trail. The drafted email has no case details, and the attachment opens in the app only for its recipients and people who can open the case.
 - **Time zone.** All times in a report use one time zone, `Asia/Dubai` by default. Set `REPORT_TIMEZONE` (an IANA name such as `Asia/Kolkata`) to change it.
 
-API: `GET /api/cases/:id/report.docx`, `GET` (draft) and `POST` (send) `/api/cases/:id/report-email`, `GET /api/outbox/:id/attachment`.
+### Real email delivery (Gmail)
+
+Report emails are delivered for real once the server has mail settings. Other system emails stay in the Email outbox only.
+
+1. On the Google account that will send: turn on **2-Step Verification**, then create an **App password** (Google Account > Security > 2-Step Verification > App passwords).
+2. In `.env`, set `SMTP_USER=you@gmail.com` and `SMTP_PASS=` the 16-character app password. Restart the server (`npm run dev`).
+3. As System Administrator, open **Admin > Configuration > Team email addresses for case reports** and enter each team's real address. An empty team keeps its demo address.
+
+Addresses on the reserved `.example` domain (the demo users and teams) are never delivered. Without mail settings, real addresses are recorded as *Not sent*. A failed delivery (wrong password, address refused) is shown in the Send dialog, the Email outbox and the audit trail; the email and reports are still kept. Gmail allows about 500 recipients a day. For a company mailbox, set `SMTP_HOST` and `SMTP_PORT` as well. The automated tests never send real email.
+
+API: `GET /api/cases/:id/report.docx?lang=en|ar`, `GET` (draft) and `POST` (send) `/api/cases/:id/report-email`, `GET /api/outbox/:id/attachments/:n`.
+
+## AI analysis on the alert page
+
+- The **AI analysis** section shows the verdict in a coloured banner (confidence, fraud type, the key reason and flags), one line of alert facts, and the strongest evidence as a list. **View full analysis** opens everything else.
+- **Approve AI decision** fills the Final decision in the Actions panel with the AI's decision, sub-classification and draft rationale, taken from the analysis already made (no new AI call). **Reject AI decision** sets the other decision and leaves the rest for the analyst. Prevention alerts map fraud to Reject and false positive to Approve. An Inconclusive answer has no buttons. The analyst still submits the decision.
+- On submit, the activity log records what the AI recommended, which button was used, and whether the final decision agrees with the AI.
 
 ## Employee activity (super user)
 

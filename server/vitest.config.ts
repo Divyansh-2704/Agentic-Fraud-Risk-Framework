@@ -14,8 +14,9 @@ console.log(`Test database: ${testDb.replace(/\/\/[^@]*@/, '//')}`)
 
 export default defineConfig({
   test: {
-    // The AI agent never calls a real LLM from the tests (ai.test.ts switches it on against local mock services).
-    env: { DATABASE_URL: testDb, AI_AGENT_DISABLED: '1' },
+    // The AI agent never calls a real LLM from the tests (ai.test.ts switches it on against local mock services),
+    // and no test sends real email (report.test.ts uses an in-memory mail server), even when .env has mail settings.
+    env: { DATABASE_URL: testDb, AI_AGENT_DISABLED: '1', SMTP_USER: '', SMTP_PASS: '' },
     include: ['test/**/*.test.ts'],
     // The test files share one database, so they run one after another.
     fileParallelism: false,

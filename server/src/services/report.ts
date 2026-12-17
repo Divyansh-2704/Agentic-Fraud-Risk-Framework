@@ -1,5 +1,5 @@
 // Case report in Word format (FR-CASE-061, 062, 079): available at every step, covering the steps done so far.
-// One file holds the report twice: in English, then in Arabic (wording: reportArabic.ts, typed text: translate.ts).
+// Two files with the same content: one in English, one in Arabic, right to left (wording: reportArabic.ts, typed text: translate.ts).
 // v1 assembles the report from case data with a fixed template. The Investigation Copilot (agent #8) will later draft the narrative.
 import { existsSync, readFileSync } from 'node:fs'
 import { BorderStyle, Document, HeadingLevel, ImageRun, Packer, Paragraph, ShadingType, Table, TableCell, TableRow, TextRun, WidthType } from 'docx'
@@ -21,8 +21,13 @@ export function reportTitle(c: CaseRow) {
   const what = c.type === 'WHISTLEBLOWER' ? 'whistleblower investigation report' as const : 'fraud investigation report' as const
   return ({ interim: `Interim ${what}`, final: `Final ${what}`, closure: 'Fraud case closure report' } as const)[reportKind(c)]
 }
-export const reportFileName = (c: CaseRow) =>
-  `${c.id} ${{ interim: `Interim Report (${String(c.status).replace(/[^\w ()-]+/g, '-')})`, final: 'Final Investigation Report', closure: 'Case Closure Report' }[reportKind(c)]}.docx`
+/** The report comes as two files: English and Arabic. */
+export type ReportLang = 'en' | 'ar'
+export const REPORT_LANGS: ReportLang[] = ['en', 'ar']
+export const LANG_NAME: Record<ReportLang, string> = { en: 'English', ar: 'Arabic' }
+export const reportLang = (v: unknown): ReportLang => (v === 'ar' ? 'ar' : 'en')
+export const reportFileName = (c: CaseRow, lang: ReportLang) =>
+  `${c.id} ${{ interim: `Interim Report (${String(c.status).replace(/[^\w ()-]+/g, '-')})`, final: 'Final Investigation Report', closure: 'Case Closure Report' }[reportKind(c)]} - ${LANG_NAME[lang]}.docx`
 
 // Every time in the report is shown in one time zone (the bank's), whatever the server runs in.
 function reportZone() {
@@ -185,28 +190,40 @@ function knownValues(full: any) {
   }
 }
 
-/** One Word file: the full report in English, then the full report in Arabic (right to left). */
-export async function buildCaseReport(full: any): Promise<Buffer> {
-  const c = full.case, isWb = c.type === 'WHISTLEBLOWER', generated = time(nowIso())
-  // First pass: find the typed text the Arabic part shows. Whistleblower text is never sent for translation.
+/** The Arabic wording of one report: typed text is machine translated (never for a whistleblower case), marked with *. */
+async function arabicWording(full: any, generated: string): Promise<Wording> {
+  const c = full.case, isWb = c.type === 'WHISTLEBLOWER'
+  // First pass: find the typed text the Arabic report shows.
   const typed = new Set<string>()
   render(full, arabic((t) => { typed.add(t); return t }), generated)
   const translations = isWb ? new Map<string, string>() : await translateToArabic(c.id, [...typed], knownValues(full))
   const notes = [
-    translations.size ? '* ترجمة آلية لنص كُتب بالإنجليزية. النص الأصلي موجود في القسم الإنجليزي من هذا المستند.' : '',
+    translations.size ? '* ترجمة آلية لنص كُتب بالإنجليزية. النص الأصلي موجود في النسخة الإنجليزية من هذا التقرير.' : '',
     isWb ? (typed.size ? 'النصوص التي كتبها المستخدمون في قضايا بلاغات المخالفات تظهر بلغتها الأصلية، ولا تُرسل إلى الترجمة الآلية حفاظًا على السرية.' : '')
       : [...typed].some((t) => isTranslatable(t) && !translations.has(t)) ? 'تظهر بعض النصوص بلغتها الأصلية لأن الترجمة الآلية لم تكن متاحة عند إصدار التقرير.' : '',
   ].filter(Boolean)
+  return arabic((t) => (translations.has(t) ? `${translations.get(t)} *` : t), notes)
+}
 
-  const english: Wording = { ...ENGLISH, notes: ['The full report in Arabic follows this English report.'] }
-  const doc = new Document({
+function docx(full: any, w: Wording, generated: string) {
+  const c = full.case
+  return Packer.toBuffer(new Document({
     creator: 'Auronova Consulting · Agentic Fraud Risk Framework',
-    title: `${c.id} ${reportTitle(c)}`,
+    title: `${c.id} ${w.ar ? LABELS[reportTitle(c)] : reportTitle(c)}`,
     styles: { default: { document: { run: { font: 'Calibri', size: 21 } } } },
-    sections: [
-      { children: render(full, english, generated) },
-      { children: render(full, arabic((t) => (translations.has(t) ? `${translations.get(t)} *` : t), notes), generated) }, // starts on a new page
-    ],
-  })
-  return Packer.toBuffer(doc)
+    sections: [{ children: render(full, w, generated) }],
+  }))
+}
+
+/** The report in one language, as a Word file. */
+export async function buildCaseReport(full: any, lang: ReportLang): Promise<Buffer> {
+  const generated = time(nowIso())
+  return docx(full, lang === 'ar' ? await arabicWording(full, generated) : ENGLISH, generated)
+}
+
+/** Both files of the report, generated at the same moment. */
+export async function buildCaseReports(full: any): Promise<Record<ReportLang, Buffer>> {
+  const generated = time(nowIso())
+  const [en, ar] = await Promise.all([docx(full, ENGLISH, generated), arabicWording(full, generated).then((w) => docx(full, w, generated))])
+  return { en, ar }
 }

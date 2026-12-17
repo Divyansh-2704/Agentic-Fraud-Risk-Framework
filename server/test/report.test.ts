@@ -3,9 +3,10 @@ import type { AddressInfo } from 'node:net'
 import JSZip from 'jszip'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { createApp } from '../src/routes.js'
-import { closeDb, get } from '../src/db.js'
+import { closeDb, get, run } from '../src/db.js'
 import { resetDb, seedConfig, seedCustomers, seedUsers } from '../src/seed.js'
 import { buildEml } from '../src/services/eml.js'
+import { isDemoAddress, isEmail, setTestTransport } from '../src/services/mailer.js'
 import { caseSteps, lastHandover } from '../src/workflow/steps.js'
 
 let baseUrl = '', cif = '', server: ReturnType<ReturnType<typeof createApp>['listen']>
@@ -44,7 +45,7 @@ describe('standard case: a report at every step', () => {
   it('a draft already has an interim report, but nothing to send yet', async () => {
     id = (await ok('u-aisha', 'POST', '/cases', { cif, description: 'Three transfers to a fake platform.' })).id
     const r = await call('u-aisha', 'GET', `/cases/${id}/report.docx`)
-    expect(r.disposition).toContain(`${id} Interim Report (Draft).docx`)
+    expect(r.disposition).toContain(`${id} Interim Report (Draft) - English.docx`)
     const t = await docText(r.data)
     expect(t).toContain('Interim fraud investigation report')
     expect(t).toContain('Fraud Ops Maker: case prepared|In progress|Aisha Rahman')
@@ -78,12 +79,16 @@ describe('standard case: a report at every step', () => {
   })
 
   it('sends the interim report to the chosen teams with the Word file attached and a real .eml in the vault', async () => {
-    await ok('u-layla', 'POST', `/cases/${id}/report-email`, { teams: ['FPI', 'COMPLIANCE'], people: ['u-rashid'], subject: 'Interim – report', body: 'Please review.\nThanks' })
+    await ok('u-layla', 'POST', `/cases/${id}/report-email`, { teams: ['FPI', 'COMPLIANCE'], people: ['u-rashid'], subject: 'Interim â€“ report', body: 'Please review.\nThanks' })
     const [m] = await mails('u-rashid', id)
     expect(m.to_addr).toBe('fpi.team@auronova.example; compliance@auronova.example; rashid.almansoori@auronova.example')
-    expect(m.attachment_name).toBe(`${id} Interim Report (Approved for Investigation).docx`)
-    const att = await ok('u-rashid', 'GET', `/outbox/${m.id}/attachment`)
-    expect(att.length).toBe(m.attachment_size)
+    expect(m.attachments.map((a: any) => a.name)).toEqual([`${id} Interim Report (Approved for Investigation) - English.docx`, `${id} Interim Report (Approved for Investigation) - Arabic.docx`])
+    const att = await ok('u-rashid', 'GET', `/outbox/${m.id}/attachments/0`)
+    expect(att.length).toBe(m.attachments[0].size)
+    expect((await ok('u-rashid', 'GET', `/outbox/${m.id}/attachment`)).equals(att)).toBe(true) // the older link opens the first file
+    const ar = await docText(await ok('u-rashid', 'GET', `/outbox/${m.id}/attachments/1`))
+    expect(ar).toMatch(/\p{Script=Arabic}/u)
+    expect(ar).not.toContain('Interim fraud investigation report') // the Arabic file holds only Arabic wording
     const t = await docText(att)
     expect(t).toContain('Fraud Ops Checker: case checked|Completed|Layla Nasser')
     expect(t).toContain('FP&I Investigator: investigation|Waiting to be picked up')
@@ -91,7 +96,7 @@ describe('standard case: a report at every step', () => {
 
     const c = await ok('u-layla', 'GET', `/cases/${id}`)
     expect(c.case.report_email_at).toBeNull() // only the final report sets this
-    expect(c.evidence.filter((e: any) => e.folder === 'Step reports')).toHaveLength(1)
+    expect(c.evidence.filter((e: any) => e.folder === 'Step reports')).toHaveLength(2) // English and Arabic
     const e = c.evidence.find((x: any) => x.folder === 'Emails')
     const eml = (await ok('u-layla', 'GET', `/evidence/${e.id}/download`)).toString()
     expect(e.size).toBe(Buffer.byteLength(eml))
@@ -120,8 +125,9 @@ describe('standard case: a report at every step', () => {
   it('closing saves the final report without emailing it; sending attaches exactly that file', async () => {
     await step('u-rashid', id, 'inv_submit'); await pick('u-khalid', id); await step('u-khalid', id, 'rev_approve_close')
     let c = await ok('u-khalid', 'GET', `/cases/${id}`)
-    const saved = c.evidence.find((e: any) => e.folder === 'Final Report')
-    expect([c.case.frozen, c.case.report_email_at, !!saved]).toEqual([true, null, true])
+    const finals = c.evidence.filter((e: any) => e.folder === 'Final Report')
+    const saved = finals.find((e: any) => e.name.endsWith(' - English.docx'))
+    expect([c.case.frozen, c.case.report_email_at, finals.map((e: any) => e.name).sort()]).toEqual([true, null, [`${id} Final Investigation Report - Arabic.docx`, `${id} Final Investigation Report - English.docx`]])
     expect((await mails('u-super', id)).filter((m: any) => m.template === 'final_report')).toHaveLength(0)
     const d = await ok('u-khalid', 'GET', `/cases/${id}/report-email`)
     expect(d.teams.filter((t: any) => t.suggested).map((t: any) => t.id).sort()).toEqual(['BUSINESS', 'FPI', 'FRAUD_OPS'])
@@ -171,7 +177,154 @@ describe('whistleblower case: confidentiality', () => {
   })
 })
 
+describe('real email: typed addresses, team addresses, every recipient stored', () => {
+  let id = ''
+  let outgoing: any[] = []
+  let fail: Error | null = null
+  const send = (body: object) => call('u-aisha', 'POST', `/cases/${id}/report-email`, { subject: 'Report', body: 'Attached.', ...body })
+  const recipients = async (outboxId: number) => (await ok('u-super', 'GET', '/outbox')).find((m: any) => m.id === outboxId).recipients.map((r: any) => [r.address, r.kind, r.status])
+
+  beforeAll(async () => {
+    // In-memory SMTP server: keeps each message; refuses "bad@partner.com"; can fail the login.
+    setTestTransport({ async sendMail(m: any) {
+      if (fail) throw fail
+      outgoing.push(m)
+      const all = [...m.to, ...(m.cc ?? [])]
+      return { messageId: `<m${outgoing.length}@test>`, accepted: all.filter((a: string) => a !== 'bad@partner.com'), rejected: all.filter((a: string) => a === 'bad@partner.com') }
+    } })
+    id = (await ok('u-aisha', 'POST', '/cases', { cif, description: 'Card skimming at a petrol station.' })).id
+    await ok('u-aisha', 'PUT', `/cases/${id}`, { fields: { complexity: 'L1', risk_l1: 'Investment Scam', risk_l2: 'Fake Investment', risk_title: 'Skimming' }, data: { sourceDetails: { reportingChannel: 'Branch', dateReported: '2026-11-02' }, recommendation: { category: 'Process' } } })
+    await step('u-aisha', id, 'submit')
+  })
+  afterAll(() => setTestTransport(null))
+
+  it('typed addresses are checked, sent for real with both files, and every address is stored with its result', async () => {
+    expect((await send({ emails: ['not-an-email'] })).data.error).toContain('"not-an-email" is not a valid email address')
+    expect((await send({ emails: Array.from({ length: 21 }, (_, i) => `p${i}@partner.com`) })).status).toBe(400)
+    const r = await ok('u-aisha', 'POST', `/cases/${id}/report-email`, { teams: ['FPI'], emails: ['Ext.Person@RealBank.ae', 'ext.person@realbank.ae ', 'second@partner.com'], subject: 'Interim report', body: 'Attached.' })
+    expect(r.delivery).toEqual({ sent: ['ext.person@realbank.ae', 'second@partner.com'], failed: [], demo: ['fpi.team@auronova.example', 'aisha.rahman@auronova.example'], off: [] })
+    expect(outgoing).toHaveLength(1)
+    const m = outgoing[0]
+    expect([m.to, m.cc, m.replyTo, m.from.address, m.subject]).toEqual([['ext.person@realbank.ae', 'second@partner.com'], undefined, undefined, 'test-sender@mail.test.local', 'Interim report'])
+    const status = String((await ok('u-aisha', 'GET', `/cases/${id}`)).case.status).replace(/[^\w ()-]+/g, '-')
+    expect(m.attachments.map((a: any) => a.filename)).toEqual([`${id} Interim Report (${status}) - English.docx`, `${id} Interim Report (${status}) - Arabic.docx`])
+    expect(m.attachments.every((a: any) => Buffer.isBuffer(a.content) && a.content.length > 1000)).toBe(true)
+    expect(await recipients(r.outboxId)).toEqual([
+      ['fpi.team@auronova.example', 'team', 'demo'], ['ext.person@realbank.ae', 'typed', 'sent'], ['second@partner.com', 'typed', 'sent'], ['aisha.rahman@auronova.example', 'cc', 'demo']])
+    const c = await ok('u-aisha', 'GET', `/cases/${id}`)
+    expect(c.audit[0]).toMatchObject({ action: 'Report email delivery', comment: 'Delivered to: ext.person@realbank.ae, second@partner.com' })
+    expect(c.audit[1].comment).toBe('To: FP&I, ext.person@realbank.ae, second@partner.com')
+    expect((await ok('u-aisha', 'GET', `/cases/${id}/report-email`)).recent).toEqual(['ext.person@realbank.ae', 'second@partner.com'])
+  })
+
+  it('an address the mail server refuses fails alone; a refused login fails every address with a reason', async () => {
+    const one = await ok('u-aisha', 'POST', `/cases/${id}/report-email`, { emails: ['bad@partner.com', 'good@partner.com'], subject: 'S', body: 'B' })
+    expect([one.delivery.sent, one.delivery.failed]).toEqual([['good@partner.com'], [{ address: 'bad@partner.com', error: 'The mail server refused this address.' }]])
+    fail = Object.assign(new Error('Invalid login: 535-5.7.8 Username and Password not accepted'), { code: 'EAUTH' })
+    try {
+      const r = await ok('u-aisha', 'POST', `/cases/${id}/report-email`, { emails: ['third@partner.com'], subject: 'S', body: 'B' })
+      expect(r.delivery.failed).toEqual([{ address: 'third@partner.com', error: expect.stringContaining('The mail server refused the login') }])
+      const row = (await ok('u-super', 'GET', '/outbox')).find((x: any) => x.id === r.outboxId).recipients.find((x: any) => x.kind === 'typed')
+      expect([row.status, row.error]).toEqual(['failed', expect.stringContaining('SMTP_USER and SMTP_PASS')])
+      expect((await ok('u-aisha', 'GET', `/cases/${id}`)).audit[0].comment).toContain('Not delivered to third@partner.com')
+    } finally { fail = null }
+  })
+
+  it('without mail settings nothing is delivered: real addresses are recorded as not sent', async () => {
+    setTestTransport(null)
+    const saved = [process.env.SMTP_USER, process.env.SMTP_PASS]
+    delete process.env.SMTP_USER; delete process.env.SMTP_PASS
+    try {
+      expect((await ok('u-aisha', 'GET', `/cases/${id}/report-email`)).delivery).toEqual({ on: false, from: null })
+      const r = await ok('u-aisha', 'POST', `/cases/${id}/report-email`, { emails: ['fourth@partner.com'], subject: 'S', body: 'B' })
+      expect(r.delivery).toMatchObject({ sent: [], failed: [], off: ['fourth@partner.com'] })
+      expect(await recipients(r.outboxId)).toEqual([['fourth@partner.com', 'typed', 'off'], ['aisha.rahman@auronova.example', 'cc', 'demo']])
+    } finally {
+      if (saved[0] !== undefined) process.env.SMTP_USER = saved[0]
+      if (saved[1] !== undefined) process.env.SMTP_PASS = saved[1]
+    }
+  })
+
+  it('the System Administrator sets real team addresses; the team still sees the email in its outbox', async () => {
+    setTestTransport({ async sendMail(m: any) { outgoing.push(m); return { messageId: '<team@test>', accepted: m.to, rejected: [] } } })
+    expect((await call('u-aisha', 'PUT', '/config/reportTeamEmails', { value: { FPI: 'fpi.desk@realbank.ae' } })).status).toBe(403)
+    expect((await call('u-super', 'PUT', '/config/reportTeamEmails', { value: { FPI: 'not valid' } })).status).toBe(400)
+    expect((await call('u-super', 'PUT', '/config/reportTeamEmails', { value: { NOPE: 'a@b.com' } })).status).toBe(400)
+    await ok('u-super', 'PUT', '/config/reportTeamEmails', { value: { FPI: ' fpi.desk@realbank.ae ', COMPLIANCE: '' } })
+    try {
+      expect((await ok('u-super', 'GET', '/config')).reportTeamEmails).toEqual({ FPI: 'fpi.desk@realbank.ae' })
+      const team = (await ok('u-aisha', 'GET', `/cases/${id}/report-email`)).teams.find((t: any) => t.id === 'FPI')
+      expect([team.email, team.demo]).toEqual(['fpi.desk@realbank.ae', false])
+      const r = await ok('u-aisha', 'POST', `/cases/${id}/report-email`, { teams: ['FPI'], subject: 'To the FP&I desk', body: 'B' })
+      expect(r.delivery.sent).toEqual(['fpi.desk@realbank.ae'])
+      expect((await mails('u-rashid', id)).map((x: any) => x.id)).toContain(r.outboxId) // FP&I investigator
+      expect((await ok('u-rashid', 'GET', `/outbox/${r.outboxId}/attachments/1`)).length).toBeGreaterThan(1000)
+    } finally { await ok('u-super', 'PUT', '/config/reportTeamEmails', { value: {} }) }
+  })
+
+  it('on a whistleblower case, a typed address needs the confidentiality confirmation', async () => {
+    const wb = (await ok('u-priya', 'POST', '/cases', { type: 'WHISTLEBLOWER', description: 'Hotline report' })).id
+    await step('u-priya', wb, 'wb_route', 'Routed')
+    const mail = { emails: ['counsel@lawfirm.ae'], subject: 'S', body: 'B' }
+    const refused = await call('u-priya', 'POST', `/cases/${wb}/report-email`, mail)
+    expect([refused.status, refused.data.error]).toEqual([400, expect.stringContaining('counsel@lawfirm.ae cannot view whistleblower cases')])
+    await ok('u-priya', 'POST', `/cases/${wb}/report-email`, { ...mail, confirmConfidential: true })
+    expect((await ok('u-priya', 'GET', `/cases/${wb}`)).audit.find((a: any) => a.action.endsWith('sent by email')).comment)
+      .toContain('Confidentiality warning confirmed by Priya Menon for: counsel@lawfirm.ae')
+  })
+})
+
+describe('AI decision buttons: the activity log records the AI recommendation and the choice', () => {
+  const ingest = async (body: object) => {
+    const c = (await get('SELECT accounts FROM customers WHERE cif = ?', cif))!
+    const alertId = (await ok('u-super', 'POST', '/alerts/ingest', { alertDateTime: new Date().toISOString(), riskScore: 80, cif, accountNumber: JSON.parse(c.accounts)[0], txnAmount: 5000, ...body })).id as string
+    await run("UPDATE alerts SET assigned_to = 'u-omar', status = 'WIP' WHERE id = ?", alertId)
+    return alertId
+  }
+  const analysed = (alertId: string, verdict: string) => run("INSERT INTO ai_analyses (alert_id, status, verdict, confidence, result) VALUES (?, 'done', ?, 82, '{}') ON CONFLICT (alert_id) DO UPDATE SET status = 'done', verdict = excluded.verdict, confidence = excluded.confidence, result = excluded.result", alertId, verdict)
+  const events = async (alertId: string) => (await ok('u-omar', 'GET', `/alerts/${alertId}`)).events.map((e: any) => [e.action, e.comment])
+  const detection = { category: 'Detection', scenarioId: 'SC-310', ruleId: 'DSP-R310', ruleName: 'Mule pattern', alertType: 'Mule account' }
+
+  it('Approve, then a decision that agrees', async () => {
+    const alertId = await ingest(detection)
+    await analysed(alertId, 'Confirmed Fraud')
+    await ok('u-omar', 'POST', `/alerts/${alertId}/act`, { kind: 'decide', decision: 'Confirmed Fraud', subClass: 'External fraud', rationale: 'Funds moved out within minutes.', aiChoice: 'approve' })
+    expect(await events(alertId)).toContainEqual(['AI recommendation approved', 'AI recommended Confirmed Fraud (82% confidence). "Approve AI decision" was used to fill the form. The final decision (Confirmed Fraud) agrees with the AI.'])
+  })
+  it('Reject, then the other decision', async () => {
+    const alertId = await ingest(detection)
+    await analysed(alertId, 'Confirmed Fraud')
+    await ok('u-omar', 'POST', `/alerts/${alertId}/act`, { kind: 'decide', decision: 'False Positive', subClass: 'Valid alert-non fraud', rationale: 'Customer confirmed the payment.', aiChoice: 'reject' })
+    expect(await events(alertId)).toContainEqual(['AI recommendation rejected', expect.stringContaining('The final decision (False Positive) differs from the AI.')])
+  })
+  it('a prevention alert maps the verdict to Approve / Reject; no button used', async () => {
+    const alertId = await ingest({ category: 'Prevention', mode: 'Real Time', preventionColour: 'Grey', scenarioId: 'SC-600', ruleId: 'DSP-P600', alertType: 'Mule account' })
+    await analysed(alertId, 'False Positive')
+    await ok('u-omar', 'POST', `/alerts/${alertId}/act`, { kind: 'prevention_decide', decision: 'Approve', reason: 'False positive', description: 'Known payee.' })
+    expect(await events(alertId)).toContainEqual(['Decided without the AI decision buttons', 'AI recommended False Positive (82% confidence), i.e. Approve the payment. The final decision (Approve) agrees with the AI.'])
+  })
+  it('no AI analysis: nothing extra is recorded', async () => {
+    const alertId = await ingest(detection)
+    await ok('u-omar', 'POST', `/alerts/${alertId}/act`, { kind: 'decide', decision: 'Confirmed Fraud', subClass: 'External fraud', rationale: 'Confirmed.' })
+    expect((await events(alertId)).map((e: any) => e[0]).filter((a: string) => a.startsWith('AI') || a.startsWith('Decided without'))).toEqual([])
+  })
+})
+
+describe('test scenarios', () => {
+  it('are for the System Administrator only', async () => {
+    expect((await call('u-aisha', 'GET', '/scenarios/status')).status).toBe(403)
+    expect((await call('u-super', 'GET', '/scenarios/status')).status).toBe(200)
+  })
+})
+
 describe('building blocks', () => {
+  it('demo addresses are never delivered; typed addresses must be plain, valid addresses', () => {
+    expect(['a@auronova.example', 'b@x.test', 'c@foo.invalid', 'd@localhost'].every(isDemoAddress)).toBe(true)
+    expect(['a@gmail.com', 'b@bank.ae', 'c@example.com'].some(isDemoAddress)).toBe(false) // example.com is a real domain name, not the .example TLD
+    expect(['a@gmail.com', 'first.last+tag@sub.bank.ae'].every(isEmail)).toBe(true)
+    expect(['a@b', 'a b@c.com', 'Name <a@b.com>', 'a@-b.com', '@b.com', 'a@b.com\r\nBcc: x@y.com'].some(isEmail)).toBe(false)
+  })
+
   it('a step sent back for rework is open again, and an old approval does not count after a re-open', () => {
     const row = (action: string, actor = 'x') => ({ action, actor, actor_name: actor, ts: '2026-11-01T10:00:00.000Z' })
     const history = ['Case created', 'Submitted to FO Checker', 'Checker approved', 'Submitted to Reviewer', 'Sent to Approver', 'Approver approved', 'Case re-opened'].map((a) => row(a))
@@ -183,11 +336,11 @@ describe('building blocks', () => {
   })
 
   it('.eml headers cannot be injected and non-ASCII text survives', () => {
-    const eml = buildEml({ from: 'a@x.example', to: ['b@x.example'], subject: 'Hi\r\nBcc: evil@x.example – ü'.repeat(3), body: 'Grüße', date: '2026-11-01T10:00:00.000Z' }).toString()
+    const eml = buildEml({ from: 'a@x.example', to: ['b@x.example'], subject: 'Hi\r\nBcc: evil@x.example â€“ Ã¼'.repeat(3), body: 'GrÃ¼ÃŸe', date: '2026-11-01T10:00:00.000Z' }).toString()
     const head = eml.split('\r\n\r\n')[0]
     expect(head).not.toMatch(/^Bcc:/m)
     const words = [...head.matchAll(/=\?UTF-8\?B\?([^?]+)\?=/g)].map((m) => Buffer.from(m[1], 'base64').toString()).join('')
-    expect(words).toBe('Hi Bcc: evil@x.example – ü'.repeat(3))
-    expect(eml).toContain(Buffer.from('Grüße').toString('base64'))
+    expect(words).toBe('Hi Bcc: evil@x.example â€“ Ã¼'.repeat(3))
+    expect(eml).toContain(Buffer.from('GrÃ¼ÃŸe').toString('base64'))
   })
 })

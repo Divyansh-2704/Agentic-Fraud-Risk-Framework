@@ -34,7 +34,7 @@ export function Layout({ children }: { children: ReactNode }) {
   const [folded, setFolded] = useStored<string[]>('nav.folded', [])
   const isSuper = hasRole(me.data ?? null, 'SUPER_USER')
   const groups: NavGroup[] = [
-    { id: 'overview', label: 'Overview', items: [['/', 'Home', 'home'], ['/scenarios', 'Test scenarios', 'flask']] },
+    { id: 'overview', label: 'Overview', items: [['/', 'Home', 'home'], ...(isSuper ? [['/scenarios', 'Test scenarios', 'flask'] as NavItem] : [])] },
     { id: 'stageA', label: 'Stage A · Alerts (FAMS)', items: [['/alerts', 'Alert queue', 'bell', c.queue], ['/prevention', 'Prevention desk', 'shield']] },
     { id: 'stageB', label: 'Stage B · Cases (FCMS)', items: [
       ['/cases', 'Fraud cases', 'folder', (c.maker ?? 0) + (c.checker ?? 0) + (c.investigator ?? 0) + (c.reviewer ?? 0) + (c.approver ?? 0)],

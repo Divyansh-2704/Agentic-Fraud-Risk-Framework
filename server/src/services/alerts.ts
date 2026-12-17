@@ -1,6 +1,6 @@
 // FAMS: alert ingestion, triage, workspace, actions, SLA (BRD section 4).
 import type { User } from '../../../shared/src/index.js'
-import { PRECAUTION_CATALOGUE, complexityToLevel } from '../../../shared/src/index.js'
+import { aiDecisionFor, PRECAUTION_CATALOGUE, complexityToLevel } from '../../../shared/src/index.js'
 import { all, get, getConfig, insert, json, nextId, nowIso, run, tx, update, type Row } from '../db.js'
 import { alertTransition, slaMinutesFor, tatMs, type AlertAction, type AlertSnapshot } from '../workflow/alert.js'
 import { AGE_BUCKETS, ageBucket, bad, canSeeAlert, forbidden, fuzzyMatch, getUser, hasRole, listUsers, MAILBOX, notFound, sendEmail, userName } from './common.js'
@@ -264,8 +264,24 @@ export async function alertAct(u: User, id: string, body: any): Promise<{ result
       await sideEffects(u, row, action, patch)
       results.push({ id: aid, status: r.to })
     }
+    if (action.kind === 'decide' || action.kind === 'prevention_decide') await recordAiAgreement(u, a, action.decision, body.aiChoice)
   })
   return { results }
+}
+
+/** Activity log: what the AI recommended, whether the Approve / Reject AI decision button was used, and whether the analyst agreed. */
+async function recordAiAgreement(u: User, a: Row, decision: string, choice: unknown) {
+  const ai = await get("SELECT verdict, confidence FROM ai_analyses WHERE alert_id = ? AND status = 'done'", a.id)
+  if (!ai) return
+  const aiDecision = aiDecisionFor(a.category, ai.verdict)
+  const button = choice === 'approve' ? 'approve' : choice === 'reject' ? 'reject' : null
+  await insert('alert_events', {
+    alert_id: a.id, ts: nowIso(), actor: u.id, from_status: 'Closed', to_status: 'Closed',
+    action: button === 'approve' ? 'AI recommendation approved' : button === 'reject' ? 'AI recommendation rejected' : 'Decided without the AI decision buttons',
+    comment: `AI recommended ${ai.verdict} (${ai.confidence}% confidence)${a.category === 'Prevention' && aiDecision ? `, i.e. ${aiDecision} the payment` : ''}. `
+      + (button ? `"${button === 'approve' ? 'Approve' : 'Reject'} AI decision" was used to fill the form. ` : '')
+      + (!aiDecision ? 'The AI was inconclusive.' : decision === aiDecision ? `The final decision (${decision}) agrees with the AI.` : `The final decision (${decision}) differs from the AI.`),
+  })
 }
 
 async function sideEffects(u: User, a: Row, action: AlertAction, patch: Row) {
