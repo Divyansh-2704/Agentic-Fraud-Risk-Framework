@@ -1,7 +1,7 @@
 import { useNavigate } from 'react-router-dom'
 import { useApi } from '../api'
 import { AiAssist } from '../components/AiAssist'
-import { Badge, Card, DataTable, fmtAed, fmtDateTime, fmtDur, Kpi, Loading, PreventionChip, StatusBadge } from '../components/ui'
+import { Badge, Card, DataTable, fmtAed, fmtDateTime, fmtDur, Kpi, KpiRow, Loading, PreventionChip, StatusBadge } from '../components/ui'
 
 /** Sheet 3: prevention alerts fire before money moves; they jump the queue and run on a tight SLA (BRD 4.6). */
 export function PreventionDesk() {
@@ -21,13 +21,13 @@ export function PreventionDesk() {
         </div>
       </div>
       <div className="stack">
-        <div className="kpis">
-          <Kpi label="Open prevention alerts" value={rows.length} />
-          <Kpi label="Held transactions" value={held.length} sub={fmtAed(held.reduce((s: number, a: any) => s + a.txn_amount, 0))} tone="accent" />
+        <KpiRow cols={4}>
+          <Kpi label="Open prevention alerts" value={rows.length} icon="shield" sub="Prioritised over detection" />
+          <Kpi label="Held transactions" value={held.length} sub={fmtAed(held.reduce((s: number, a: any) => s + a.txn_amount, 0))} tone="warn" icon="lock" />
           <Kpi label="SLA breached" value={rows.filter((a: any) => a.overdue).length} tone="alarm" sub="Escalated to manager" />
-          <Kpi label="Decided (history)" value={hist.data?.rows.length ?? 0} />
-        </div>
-        <div className="grid" style={{ gridTemplateColumns: 'minmax(0,1fr) 300px' }}>
+          <Kpi label="Decided (history)" value={hist.data?.rows.length ?? 0} icon="archive" sub="Closed prevention alerts" />
+        </KpiRow>
+        <div className="grid side" style={{ gridTemplateColumns: 'minmax(0,1fr) 300px' }}>
           <Card title="Work area: ranked by SLA risk" pad={false}>
             <DataTable rows={[...rows].sort((a: any, b: any) => (b.tat_ms / b.sla_ms) - (a.tat_ms / a.sla_ms))} onRow={(a) => nav(`/alerts/${a.id}`)} rowClass={(a) => (a.overdue ? 'overdue' : '')} exportName="prevention-open" cols={[
               { key: 'id', label: 'Alert', render: (a) => <span className="mono" style={{ fontWeight: 600 }}>{a.id}</span> },
@@ -35,7 +35,7 @@ export function PreventionDesk() {
               { key: 'customer_name', label: 'Customer' },
               { key: 'rule_name', label: 'Rule' },
               { key: 'txn_amount', label: 'Amount', render: (a) => <b>{fmtAed(a.txn_amount)}</b> },
-              { key: 'held', label: 'Held', render: (a) => (a.held ? <Badge tone="grey">HELD</Badge> : '–') },
+              { key: 'held', label: 'Held', render: (a) => (a.held ? <Badge tone="warn">HELD</Badge> : '–') },
               { key: 'assigned_name', label: 'Analyst', render: (a) => a.assigned_name ?? <span className="muted">Unassigned</span> },
               { key: 'status', label: 'Status', render: (a) => <StatusBadge s={a.status} /> },
               { key: 'sla', label: 'SLA', value: (a) => a.tat_ms / a.sla_ms, render: (a) => <SlaBar a={a} /> },
@@ -55,7 +55,7 @@ export function PreventionDesk() {
         <Card title="Recent decisions" pad={false}>
           <DataTable rows={[...(hist.data?.rows ?? [])].sort((a: any, b: any) => String(b.closed_at ?? '').localeCompare(String(a.closed_at ?? '')))} onRow={(a) => nav(`/alerts/${a.id}`)} cols={[
             { key: 'id', label: 'Alert', render: (a) => <span className="mono">{a.id}</span> }, { key: 'customer_name', label: 'Customer' }, { key: 'prevention_colour', label: 'Code', render: (a) => <PreventionChip c={a.prevention_colour} /> },
-            { key: 'decision', label: 'Decision', render: (a) => <Badge tone={a.decision === 'Reject' ? 'accent' : 'solid'}>{a.decision}</Badge> }, { key: 'sub_class', label: 'Reason' },
+            { key: 'decision', label: 'Decision', render: (a) => <Badge tone={a.decision === 'Reject' ? 'bad' : 'ok'}>{a.decision}</Badge> }, { key: 'sub_class', label: 'Reason' },
             { key: 'closed_at', label: 'Decided', render: (a) => fmtDateTime(a.closed_at) }, { key: 'tat_ms', label: 'Time to decide', render: (a) => fmtDur(a.tat_ms) }]} empty="No decided prevention alerts yet." />
         </Card>
       </div>
@@ -66,9 +66,9 @@ export function PreventionDesk() {
 function SlaBar({ a }: { a: any }) {
   const pct = Math.min(100, Math.round((a.tat_ms / a.sla_ms) * 100))
   return (
-    <div style={{ minWidth: 110 }}>
-      <div style={{ height: 6, borderRadius: 3, background: 'var(--blue-100)' }}><div style={{ width: `${pct}%`, height: 6, borderRadius: 3, background: a.overdue ? 'var(--red)' : pct > 70 ? 'var(--orange)' : 'var(--navy)' }} /></div>
-      <div className="small" style={{ color: a.overdue ? 'var(--red)' : 'var(--muted)' }}>{a.overdue ? `Breached +${fmtDur(a.overdue_ms)}` : `${fmtDur(a.sla_ms - a.tat_ms)} left`}</div>
+    <div className={`slabar${a.overdue ? ' bad' : pct > 70 ? ' warn' : ''}`} style={{ minWidth: 110 }}>
+      <div className="mt-t"><div className="mt-b" style={{ width: `${pct}%` }} /></div>
+      <div className="small muted">{a.overdue ? `Breached +${fmtDur(a.overdue_ms)}` : `${fmtDur(a.sla_ms - a.tat_ms)} left`}</div>
     </div>
   )
 }

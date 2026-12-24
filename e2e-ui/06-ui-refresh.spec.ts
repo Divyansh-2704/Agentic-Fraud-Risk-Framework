@@ -93,7 +93,7 @@ test('pre-populated email buttons are bordered and stand out', async ({ page, re
   await expect(email).toBeVisible()
   const style = await email.evaluate((el) => { const s = getComputedStyle(el); return { width: parseFloat(s.borderTopWidth), color: s.borderTopColor } })
   expect(style.width).toBeGreaterThanOrEqual(2)
-  expect(style.color).toBe('rgb(255, 179, 57)')
+  expect(style.color).toBe('rgb(37, 99, 235)') // Aureon primary-600
 })
 
 test('employee activity is hidden from non-admins', async ({ page }) => {

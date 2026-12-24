@@ -57,7 +57,7 @@ test('Checker: QA checks and a drafted Approve comment', async ({ page }) => {
   await btn(page, 'Approve (apply routing rules)').click()
   await expect(page.locator('.modal textarea')).toHaveValue(/Verified case details, 2 transaction/)
   await page.locator('.modal .modal-foot').getByRole('button').last().click()
-  await expect(main(page).locator('.page-head h1')).toContainText('Approved for Investigation')
+  await expect(main(page).locator('.page-head')).toContainText('Approved for Investigation')
 })
 
 test('Investigator: auto-fill fills the financial impact (all validations pass) and drafts diary entries', async ({ page }) => {

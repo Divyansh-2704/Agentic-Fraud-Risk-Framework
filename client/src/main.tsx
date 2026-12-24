@@ -21,7 +21,7 @@ import { SearchPage } from './pages/Search'
 import { Scenarios } from './pages/Scenarios'
 import { WhoDoesWhat } from './pages/WhoDoesWhat'
 import { EmployeeActivity } from './pages/EmployeeActivity'
-import '@fontsource-variable/outfit'
+import './aureon/aureon-ui.css'
 import './styles/theme.css'
 
 const qc = new QueryClient({ defaultOptions: { queries: { staleTime: 5000, retry: 1, refetchOnWindowFocus: false } } })
@@ -51,7 +51,7 @@ ReactDOM.createRoot(document.getElementById('root')!).render(
               <Route path="/scenarios" element={<Scenarios />} />
               <Route path="/who-does-what" element={<WhoDoesWhat />} />
               <Route path="/admin/activity" element={<EmployeeActivity />} />
-              <Route path="*" element={<div className="empty">Page not found.</div>} />
+              <Route path="*" element={<div className="empty"><b>Page not found</b><span>Use the sidebar to open a screen.</span></div>} />
             </Routes>
           </Layout>
         </BrowserRouter>

@@ -1,10 +1,10 @@
+import { useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { ROLES } from '../../../shared/src/index'
 import { useApi } from '../api'
-import { useMe } from '../components/Layout'
-import { Card, DataTable, fmtAed, Kpi } from '../components/ui'
-import { alertCols } from './AlertQueue'
-import { caseCols } from './CaseList'
+import { Icon, StageFlow, type IconName, type TileTone } from '../aureon/aureon-ui'
+import { hasRole, useMe } from '../components/Layout'
+import { fmtAed, fmtDur, StatusBadge } from '../components/ui'
 
 /** FR-LP-01: landing page with sections for Alerts, Fraud cases and Reports & dashboards; content follows access rights (FR-LP-02). */
 export function Home() {
@@ -14,40 +14,95 @@ export function Home() {
   const myCases = useApi<any>('/cases?scope=live&view=mine')
   const pool = useApi<any>('/cases?scope=live&view=pool')
   const dash = useApi<any>('/dashboard')
+  const c = useApi<any>('/process-counts', { refetchInterval: 30000 }).data ?? {}
   const k = dash.data?.kpis
+  const [tab, setTab] = useState<'alerts' | 'cases'>('alerts')
+  const alerts: any[] = myAlerts.data?.rows ?? []
+  const cases: any[] = [...(myCases.data?.rows ?? []), ...(pool.data?.rows ?? [])]
+  const n = (v: unknown) => (v ?? '…') as string | number
+  const tiles: { label: string; value: string | number; icon: IconName; tone: TileTone; hot?: boolean; to: string; note?: string }[] = [
+    { label: 'My open alerts', value: n(myAlerts.data?.rows.length), icon: 'bell', tone: 'blue', hot: alerts.length > 0, to: '/alerts' },
+    { label: 'My cases', value: n(myCases.data?.rows.length), icon: 'folder', tone: 'violet', to: '/cases' },
+    { label: 'Waiting in my pool', value: n(pool.data?.rows.length), icon: 'inbox', tone: 'gray', to: '/cases' },
+    { label: 'Overdue alerts', value: n(k?.overdueAlerts), icon: 'clock', tone: 'red', to: '/dashboards' },
+    { label: 'Held transactions', value: n(k?.heldTxns), icon: 'lock', tone: 'amber', to: '/prevention' },
+    { label: 'Net loss (visible cases)', value: k ? fmtAed(k.netLossAed) : '…', icon: 'wallet', tone: 'gray', to: '/dashboards', note: k ? `Recovered ${fmtAed(k.recoveredAed)}` : undefined },
+  ]
+  const r = me.roles as string[]
+  const stages = [
+    { label: 'Alert queue', icon: 'inbox' as IconName, count: n(c.queue), note: 'Waiting for an analyst', mine: hasRole(me, 'FO_ANALYST', 'GOVERNANCE', 'HR'), onClick: () => nav('/alerts') },
+    { label: 'Being worked', icon: 'activity' as IconName, count: n(c.working), note: 'Analyst deciding', mine: hasRole(me, 'FO_ANALYST', 'GOVERNANCE', 'HR'), onClick: () => nav('/alerts') },
+    { label: 'Maker', icon: 'file-plus' as IconName, count: n(c.maker), note: 'Case being prepared', mine: r.includes('FO_MAKER'), onClick: () => nav('/cases') },
+    { label: 'Checker', icon: 'shield-check' as IconName, count: n(c.checker), note: 'Waiting for approval', mine: r.includes('FO_CHECKER'), onClick: () => nav('/cases') },
+    { label: 'Investigation', icon: 'search' as IconName, count: n(c.investigator), note: 'FP&I investigating', mine: r.includes('FPI_INVESTIGATOR'), onClick: () => nav('/cases') },
+    { label: 'Review', icon: 'clipboard-check' as IconName, count: c.reviewer === undefined ? '…' : (c.reviewer ?? 0) + (c.approver ?? 0), note: 'Reviewer and approver', mine: r.includes('FPI_REVIEWER') || r.includes('FPI_APPROVER'), onClick: () => nav('/cases') },
+    { label: 'Post-closure', icon: 'archive' as IconName, count: n(c.postTasks), note: 'Recovery and reporting tasks', onClick: () => nav('/post-closure') },
+  ]
   return (
     <>
-      <section className="hero">
-        <div>
-          <span className="eyebrow">Agentic Fraud Risk Framework</span>
-          <h1>Good day, {me.name.split(' ')[0]}. Detect, decide and close fraud with <span className="hl">one controlled workflow</span></h1>
-          <p>From the moment a rule fires to the final report: alerts, maker-checker cases, FP&amp;I investigation and post-closure in one place. Signed in as <b>{me.roles.map((r) => ROLES[r]).join(', ')}</b> · entities {me.entities.join(', ')} (Chinese wall applies).</p>
-          <div className="row">
-            <Link to="/process" className="btn btn-accent">View the end-to-end process</Link>
-            <Link to="/alerts" className="btn btn-outline">Open alert queue</Link>
-          </div>
+      <div className="row between">
+        <div className="ph">
+          <h1>Welcome back, {me.name.split(' ')[0]}!</h1>
+          <p>Detect, decide and close fraud in one controlled workflow. Signed in as <b>{me.roles.map((x) => ROLES[x]).join(', ')}</b> · entities {me.entities.join(', ')} (Chinese wall applies).</p>
         </div>
-        <img src="/hero-analytics.png" alt="" />
-      </section>
-      <div className="stack">
-        <div className="kpis">
-          <Kpi label="My open alerts" value={myAlerts.data?.rows.length ?? '…'} onClick={() => nav('/alerts')} tone="accent" />
-          <Kpi label="My cases" value={myCases.data?.rows.length ?? '…'} onClick={() => nav('/cases')} tone="accent" />
-          <Kpi label="Waiting in my pool" value={pool.data?.rows.length ?? '…'} onClick={() => nav('/cases')} />
-          <Kpi label="Overdue alerts" value={k?.overdueAlerts ?? '…'} tone="alarm" onClick={() => nav('/dashboards')} />
-          <Kpi label="Held transactions" value={k?.heldTxns ?? '…'} onClick={() => nav('/prevention')} />
-          <Kpi label="Net loss (visible cases)" value={k ? fmtAed(k.netLossAed) : '…'} sub={k ? `Recovered ${fmtAed(k.recoveredAed)}` : ''} onClick={() => nav('/dashboards')} />
-        </div>
-
-        <div className="grid g2">
-          <Card title={<>Stage A · Alerts <span className="badge">FAMS</span></>} actions={<Link to="/alerts" className="btn btn-sm">Open queue</Link>} pad={false}>
-            <DataTable rows={(myAlerts.data?.rows ?? []).slice(0, 6)} cols={alertCols.filter((c) => ['id', 'customer_name', 'priority', 'status', 'tat_ms'].includes(c.key))} onRow={(a) => nav(`/alerts/${a.id}`)} empty="No alerts assigned to you." />
-          </Card>
-          <Card title={<>Stage B · Fraud cases <span className="badge">FCMS</span></>} actions={<Link to="/cases" className="btn btn-sm">Open cases</Link>} pad={false}>
-            <DataTable rows={[...(myCases.data?.rows ?? []), ...(pool.data?.rows ?? [])].slice(0, 6)} cols={caseCols.filter((c) => ['id', 'customer_name', 'status', 'assigned_name', 'tat_ms'].includes(c.key))} onRow={(c) => nav(`/cases/${c.id}`)} empty="Nothing assigned to you or waiting in your pool." />
-          </Card>
+        <div className="row">
+          <Link to="/process" className="btn">View the end-to-end process</Link>
+          <Link to="/alerts" className="btn btn-accent">Open alert queue</Link>
         </div>
       </div>
+
+      <div className="otiles six">
+        {tiles.map((t) => (
+          <button key={t.label} type="button" className={`otile${t.hot ? ' hot' : ''}`} onClick={() => nav(t.to)}>
+            <span className={`tile ${t.tone}`}><Icon name={t.icon} /></span>
+            <span><span className="l">{t.label}</span><span className="v">{t.value}</span>{t.note && <span className="tnote">{t.note}</span>}</span>
+          </button>
+        ))}
+      </div>
+
+      <section className="card">
+        <h2>Where the work sits</h2>
+        <p className="muted" style={{ margin: '2px 0 14px' }}>Live counts at each step, from a rule firing to post-closure. Highlighted steps are yours.</p>
+        <StageFlow stages={stages} />
+      </section>
+
+      <section className="card wbk" style={{ padding: 0 }}>
+        <div className="wbtabs" role="tablist" aria-label="Your work">
+          <button type="button" role="tab" aria-selected={tab === 'alerts'} className={`wbtab${tab === 'alerts' ? ' on' : ''}`} onClick={() => setTab('alerts')}><span>Stage A · Alerts</span><span className={`wbc${tab === 'alerts' ? ' hot' : ''}`}>{alerts.length}</span></button>
+          <button type="button" role="tab" aria-selected={tab === 'cases'} className={`wbtab${tab === 'cases' ? ' on' : ''}`} onClick={() => setTab('cases')}><span>Stage B · Fraud cases</span><span className={`wbc${tab === 'cases' ? ' hot' : ''}`}>{cases.length}</span></button>
+        </div>
+        {tab === 'alerts' ? (
+          <div role="tabpanel">
+            <div className="wbhead"><p className="muted">Alerts assigned to you (FAMS), newest first.</p><Link to="/alerts" className="link wball">Open alert queue <Icon name="arrow-right" small /></Link></div>
+            {alerts.length ? (
+              <ul className="wbl">
+                {alerts.slice(0, 6).map((a) => (
+                  <li key={a.id} className="wbr">
+                    <span className={`wbi${a.priority === 'High' ? ' hi' : ''}`} aria-hidden="true"><Icon name={a.category === 'Prevention' ? 'shield' : 'bell'} small /></span>
+                    <div className="wbm"><div className="wbt"><b>{a.customer_name}</b><span className="mono muted">{a.id}</span></div><div className="wbs">{a.rule_name} · {a.priority} priority</div></div>
+                    <div className="wbx"><StatusBadge s={a.status} /><span className={`pill${a.overdue ? ' bad' : ''}`}>{fmtDur(a.tat_ms)}</span><button type="button" className="btn btn-sm" onClick={() => nav(`/alerts/${a.id}`)}>Open</button></div>
+                  </li>
+                ))}
+              </ul>
+            ) : <div className="empty sm"><Icon name="inbox" /><b>No alerts assigned to you</b><span>Pick up alerts from the queue to start working.</span></div>}
+          </div>
+        ) : (
+          <div role="tabpanel">
+            <div className="wbhead"><p className="muted">Cases assigned to you, then cases waiting in your pool (FCMS).</p><Link to="/cases" className="link wball">Open fraud cases <Icon name="arrow-right" small /></Link></div>
+            {cases.length ? (
+              <ul className="wbl">
+                {cases.slice(0, 6).map((x) => (
+                  <li key={x.id} className="wbr">
+                    <span className="wbi" aria-hidden="true"><Icon name="folder" small /></span>
+                    <div className="wbm"><div className="wbt"><b>{x.customer_name ?? 'No customer yet'}</b><span className="mono muted">{x.id}</span></div><div className="wbs">{x.assigned_name ? `Assigned to ${x.assigned_name}` : 'In pool'} · {x.risk_l1 ?? 'Unclassified'}</div></div>
+                    <div className="wbx"><StatusBadge s={x.status} /><span className={`pill${x.overdue ? ' bad' : ''}`}>{fmtDur(x.tat_ms)}</span><button type="button" className="btn btn-sm" onClick={() => nav(`/cases/${x.id}`)}>Open</button></div>
+                  </li>
+                ))}
+              </ul>
+            ) : <div className="empty sm"><Icon name="inbox" /><b>Nothing assigned to you or waiting in your pool</b><span>New cases appear here when they reach your desk.</span></div>}
+          </div>
+        )}
+      </section>
     </>
   )
 }

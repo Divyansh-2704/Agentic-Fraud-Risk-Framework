@@ -3,7 +3,7 @@ import { Link, useSearchParams } from 'react-router-dom'
 import * as XLSX from 'xlsx'
 import { api, useApi } from '../api'
 import { hasRole, useMe } from '../components/Layout'
-import { Badge, Card, DataTable, ErrorBox, fmtDateTime, fmtDur, initials, Kpi, Loading, Modal, Select, StatusBadge, Tabs, useToast } from '../components/ui'
+import { Badge, Card, DataTable, ErrorBox, fmtDateTime, fmtDur, initials, Kpi, Loading, Modal, Select, StatusBadge, Tabs, useToast, KpiRow } from '../components/ui'
 
 type Employee = {
   id: string; name: string; email: string; dept: string; role_names: string[]; open_alerts: number; open_cases: number; overdue: number
@@ -60,7 +60,7 @@ function EmployeePicker({ onPick }: { onPick: (id: string) => void }) {
             <div className="small muted">{e.actions} actions recorded · last active {e.last_activity ? fmtDateTime(e.last_activity) : 'never'}</div>
           </button>
         ))}
-        {list.length === 0 && <div className="empty">No employee matches “{term}”.</div>}
+        {list.length === 0 && <div className="empty sm"><b>No employee matches “{term}”</b><span>Change the search to see more people.</span></div>}
       </div>
     </div>
   )
@@ -109,22 +109,22 @@ function EmployeeDetail({ userId, onBack }: { userId: string; onBack: () => void
     <div className="stack">
       <div className="card card-pad emp-banner">
         <div className="row" style={{ gap: 12 }}>
-          <div className="avatar" style={{ width: 44, height: 44, fontSize: 15 }}>{initials(e.name)}</div>
-          <div><div style={{ fontSize: 18, fontWeight: 700, color: 'var(--navy)' }}>{e.name}</div><div className="small muted">{e.role_names.join(' · ')} · {e.dept} · {e.email}</div></div>
+          <div className="avatar" style={{ width: 44, height: 44, fontSize: 16 }}>{initials(e.name)}</div>
+          <div><div style={{ fontSize: 18, fontWeight: 700, color: 'var(--au-slate-900)' }}>{e.name}</div><div className="small muted">{e.role_names.join(' · ')} · {e.dept} · {e.email}</div></div>
         </div>
         <div className="row">
           <button type="button" className="btn" onClick={onBack}>Change employee</button>
           <button type="button" className="btn btn-primary" onClick={exportAll} disabled={busy}>{busy ? 'Exporting…' : 'Export to Excel'}</button>
         </div>
       </div>
-      <div className="kpis">
-        <Kpi label="Open alerts" value={e.open_alerts} tone="accent" onClick={() => { setTab('records'); setScope('open') }} />
-        <Kpi label="Open cases" value={e.open_cases} tone="accent" onClick={() => { setTab('records'); setScope('open') }} />
-        <Kpi label="Overdue" value={e.overdue} tone={e.overdue ? 'alarm' : undefined} />
-        <Kpi label="Closed this month" value={e.closed_this_month} onClick={() => { setTab('records'); setScope('closed') }} />
-        <Kpi label="Avg alert TAT" value={e.avg_alert_tat_ms == null ? '–' : fmtDur(e.avg_alert_tat_ms)} sub="alerts they decided" />
-        <Kpi label="Actions recorded" value={e.actions} sub={e.last_activity ? `last ${fmtDateTime(e.last_activity)}` : 'no activity yet'} onClick={() => setTab('timeline')} />
-      </div>
+      <KpiRow>
+        <Kpi label="Open alerts" value={e.open_alerts} icon="bell" onClick={() => { setTab('records'); setScope('open') }} />
+        <Kpi label="Open cases" value={e.open_cases} icon="folder" onClick={() => { setTab('records'); setScope('open') }} />
+        <Kpi label="Overdue" value={e.overdue} tone={e.overdue ? 'alarm' : undefined} icon="clock" />
+        <Kpi label="Closed this month" value={e.closed_this_month} icon="archive" onClick={() => { setTab('records'); setScope('closed') }} />
+        <Kpi label="Avg alert TAT" value={e.avg_alert_tat_ms == null ? '–' : fmtDur(e.avg_alert_tat_ms)} icon="clock" sub="alerts they decided" />
+        <Kpi label="Actions recorded" value={e.actions} icon="history" sub={e.last_activity ? `last ${fmtDateTime(e.last_activity)}` : 'no activity yet'} onClick={() => setTab('timeline')} />
+      </KpiRow>
       <Tabs value={tab} onChange={setTab} tabs={[
         { id: 'records', label: `Alerts & cases (${recs.data?.rows.length ?? 0})` },
         { id: 'timeline', label: 'Timeline' },

@@ -2,6 +2,7 @@ import { useState, type ReactNode } from 'react'
 import { Link } from 'react-router-dom'
 import { aiDecisionFor, ALERT_SUBCLASS, otherDecision } from '../../../shared/src/index'
 import { api, useAct, useApi } from '../api'
+import { Icon } from '../aureon/aureon-ui'
 import { Badge, Card, Drawer, fmtAed, fmtDate, fmtDateTime, Tabs } from './ui'
 
 /** Disposition agent (#4) output for one alert. The LLM only ever saw masked data; everything shown here is real data. */
@@ -24,7 +25,7 @@ const STATUS_HELP: Record<string, string> = {
 export function AiVerdictBadge({ ai }: { ai: { status: string; verdict: Verdict | null; confidence: number | null } | null }) {
   if (!ai) return <span className="muted small">Not analysed</span>
   if (ai.status === 'done' && ai.verdict) return <span className="stack" style={{ gap: 2 }}><Badge tone={TONE[ai.verdict]}>{ai.verdict}</Badge><span className="small muted">{ai.confidence}% confidence</span></span>
-  return <span className={`small ${['queued', 'running'].includes(ai.status) ? 'muted' : ''}`} style={ai.status === 'running' || ai.status === 'queued' ? undefined : { color: 'var(--orange-700)' }}>{STATUS_TEXT[ai.status] ?? ai.status}</span>
+  return <span className={`small ${['queued', 'running'].includes(ai.status) ? 'muted' : ''}`} style={ai.status === 'running' || ai.status === 'queued' ? undefined : { color: 'var(--au-amber-700)' }}>{STATUS_TEXT[ai.status] ?? ai.status}</span>
 }
 /** Sort / filter / export value for the column. */
 export const aiVerdictValue = (ai: any) => (!ai ? 'Not analysed' : ai.status === 'done' ? `${ai.verdict} ${String(ai.confidence).padStart(3, '0')}%` : STATUS_TEXT[ai.status] ?? ai.status)
@@ -74,17 +75,17 @@ function AnalystDecision({ alert, verdict }: { alert: any; verdict: string }) {
     <span className="stack" style={{ gap: 3 }}>
       <span>{alert.decision}{alert.sub_class ? <span className="small muted"> / {alert.sub_class}</span> : null}</span>
       {verdict === 'Inconclusive' ? <span className="small muted">AI was inconclusive</span>
-        : same ? <span className="ai-match ok">✓ Agrees with AI</span> : <span className="ai-match diff">⚠ Differs from AI</span>}
+        : same ? <span className="ai-match ok"><Icon name="check" small /> Agrees with AI</span> : <span className="ai-match diff"><Icon name="alert" small /> Differs from AI</span>}
     </span>
   )
 }
 
 function Confidence({ value, tone }: { value: number; tone: string }) {
-  const colour = tone === 'red' ? 'var(--red)' : tone === 'ok' ? 'var(--ok)' : 'var(--orange-700)'
+  const colour = tone === 'red' ? 'var(--au-red-600)' : tone === 'ok' ? 'var(--au-green-600)' : 'var(--au-amber-500)'
   return (
     <div title={`${value}% confidence`}>
       <div className="row between small"><span className="muted">Confidence</span><b>{value}%</b></div>
-      <div style={{ height: 6, background: 'var(--grey-50)', borderRadius: 3, overflow: 'hidden', marginTop: 3 }}><div style={{ width: `${value}%`, height: '100%', background: colour }} /></div>
+      <div style={{ height: 6, background: 'var(--au-slate-100)', borderRadius: 3, overflow: 'hidden', marginTop: 3 }}><div style={{ width: `${value}%`, height: '100%', background: colour }} /></div>
     </div>
   )
 }
@@ -110,13 +111,13 @@ export function AiVerdictRail({ alertId }: { alertId: string }) {
   const on = !state || state.enabled
   return (
     <div className="ai-slot" aria-label="AI analysis">
-      <h4><span aria-hidden>✦</span> AI analysis <span className="badge badge-orange">Recommend only</span></h4>
+      <h4><Icon name="sparkle" small /> AI analysis <span className="pill violet">Recommend only</span></h4>
       {q.isLoading ? <p>Loading…</p> : r ? (
         <div className="stack" style={{ gap: 8, marginTop: 8 }}>
           <div className="row between"><Badge tone={TONE[a.verdict as Verdict]}>{a.verdict}</Badge>{r.suggested_sub_classification && <span className="small muted">{r.suggested_sub_classification}</span>}</div>
           <Confidence value={a.confidence} tone={TONE[a.verdict as Verdict]} />
           <p className="ai-reason"><Short text={keyReason(r, a.verdict)} max={110} /></p>
-          {r.guardrail_notes?.length > 0 && <div className="small" style={{ color: 'var(--orange-700)' }} title={r.guardrail_notes.join('\n')}>⚠ {clip(r.guardrail_notes[0], 70)}</div>}
+          {r.guardrail_notes?.length > 0 && <div className="small" style={{ color: 'var(--au-amber-700)' }} title={r.guardrail_notes.join('\n')}><Icon name="alert" small /> {clip(r.guardrail_notes[0], 70)}</div>}
           {!on && <div className="small muted">The AI agent is switched off in Configuration; this is the last analysis.</div>}
           <div className="row between">
             <button type="button" className="btn btn-sm btn-ghost" onClick={() => setOpen(true)}>Full analysis</button>
@@ -126,7 +127,7 @@ export function AiVerdictRail({ alertId }: { alertId: string }) {
       ) : !on ? <p>The AI agent is switched off in Configuration.</p> : (
         <div className="stack" style={{ gap: 8, marginTop: 8 }}>
           <p style={{ margin: 0 }}>{!a ? 'This alert has not been analysed yet.' : STATUS_TEXT[a.status] ?? a.status}{a?.status === 'running' && <> · started {fmtDateTime(a.started_at)}</>}</p>
-          {a?.error && <p className="small" style={{ margin: 0, color: 'var(--orange-700)' }}>{a.status === 'llm_error' || !STATUS_HELP[a.status] ? a.error : STATUS_HELP[a.status]}</p>}
+          {a?.error && <p className="small" style={{ margin: 0, color: 'var(--au-amber-700)' }}>{a.status === 'llm_error' || !STATUS_HELP[a.status] ? a.error : STATUS_HELP[a.status]}</p>}
           {!q.busy && <RunButton alertId={alertId} label="Analyse now" primary />}
         </div>
       )}
@@ -177,8 +178,8 @@ function DecideWithAi({ alert, a, onFill }: { alert: any; a: any; onFill: (f: Om
   return (
     <div className="ai-decide">
       <div className="row" style={{ gap: 8 }}>
-        <button type="button" className="btn btn-sm btn-primary" title={`Fills the Final decision in Actions: ${ok.decision}${ok.sub ? ` / ${ok.sub}` : ''}, with the AI's draft rationale`} onClick={() => onFill({ ...ok, choice: 'approve' })}>✓ Approve AI decision</button>
-        <button type="button" className="btn btn-sm" title={`Fills the Final decision in Actions with ${other}; you add the ${alert.category === 'Prevention' ? 'reason' : 'sub-classification'} and rationale`} onClick={() => onFill({ decision: other, sub: '', rationale: '', choice: 'reject' })}>✕ Reject AI decision</button>
+        <button type="button" className="btn btn-sm btn-primary" title={`Fills the Final decision in Actions: ${ok.decision}${ok.sub ? ` / ${ok.sub}` : ''}, with the AI's draft rationale`} onClick={() => onFill({ ...ok, choice: 'approve' })}><Icon name="check" small />Approve AI decision</button>
+        <button type="button" className="btn btn-sm" title={`Fills the Final decision in Actions with ${other}; you add the ${alert.category === 'Prevention' ? 'reason' : 'sub-classification'} and rationale`} onClick={() => onFill({ decision: other, sub: '', rationale: '', choice: 'reject' })}><Icon name="close" small />Reject AI decision</button>
       </div>
       <div className="small muted">Approve fills <b>{ok.decision}{ok.sub ? ` / ${ok.sub}` : ''}</b> and the AI's rationale into the Final decision in Actions. Reject sets <b>{other}</b> for you to complete. Check the form, then submit it yourself.</div>
     </div>
@@ -202,7 +203,7 @@ export function AiVerdictCard({ alert, fallback = null, canDecide = false, onFil
   const tone = TONE[a.verdict as Verdict]
   const type = r.suggested_sub_classification || alert.typology
   return (
-    <Card id="ai" title={<span>✦ AI analysis</span>}
+    <Card id="ai" title={<><Icon name="sparkle" />AI analysis</>}
       actions={<button type="button" className="btn btn-sm btn-primary" onClick={() => setOpen(true)}>View full analysis</button>}>
       <section className={`ai-banner ${tone}`} aria-label="AI verdict">
         <div className="ai-banner-top">
@@ -213,7 +214,7 @@ export function AiVerdictCard({ alert, fallback = null, canDecide = false, onFil
         <p className="ai-why"><b>Why:</b> <Short text={keyReason(r, a.verdict)} max={260} /></p>
         {flags.length > 0 && <div>{flags.map((f, i) => <Flag key={i} f={f} />)}</div>}
       </section>
-      {r.guardrail_notes?.length > 0 && <div className="alert-box warn" style={{ marginTop: 10 }}><div title={r.guardrail_notes.join('\n')}>⚠ {clip(r.guardrail_notes[0], 140)}</div></div>}
+      {r.guardrail_notes?.length > 0 && <div className="alert-box warn" style={{ marginTop: 10 }}><Icon name="alert" small /><div title={r.guardrail_notes.join('\n')}>{clip(r.guardrail_notes[0], 140)}</div></div>}
       <dl className="ai-facts-line" aria-label="Alert facts">
         <div><dt>Alert</dt><dd><span className="mono">{alert.id}</span> · <Short text={alert.rule_name ?? ''} max={40} /> · {fmtDate(alert.created_at)}</dd></div>
         <div><dt>Customer</dt><dd>{alert.customer_name} <span className="muted mono">({alert.cif})</span></dd></div>
@@ -235,7 +236,7 @@ export function AiVerdictCard({ alert, fallback = null, canDecide = false, onFil
       {canDecide && onFill && <DecideWithAi alert={alert} a={a} onFill={onFill} />}
       <div className="row between small" style={{ marginTop: 10 }}>
         <span className="muted">{a.model} · analysed {fmtDateTime(a.finished_at)} · personal data masked before the call</span>
-        <button type="button" className="btn btn-sm btn-ghost" onClick={() => setOpen(true)}>{ev.length > KEY_EVIDENCE ? `All ${ev.length} evidence points, flags and rationale →` : 'Flags, next steps and rationale →'}</button>
+        <button type="button" className="btn btn-sm btn-ghost" onClick={() => setOpen(true)}>{ev.length > KEY_EVIDENCE ? `All ${ev.length} evidence points, flags and rationale` : 'Flags, next steps and rationale'}<Icon name="arrow-right" small /></button>
       </div>
       {open && <AiAnalysisDrawer alertId={alert.id} a={a} onClose={() => setOpen(false)} />}
     </Card>
@@ -289,16 +290,13 @@ function AiAnalysisDrawer({ alertId, a, onClose }: { alertId: string; a: any; on
           <div>
             <div className="row between"><div className="kpi-label">Draft rationale{r.suggested_sub_classification ? ` · suggested sub-classification: ${r.suggested_sub_classification}` : ''}</div>
               <button className="btn btn-sm btn-ghost" onClick={async () => { try { await navigator.clipboard.writeText(r.draft_rationale); setCopied(true); setTimeout(() => setCopied(false), 1500) } catch { /* ignore */ } }}>{copied ? 'Copied' : 'Copy'}</button></div>
-            <div className="small" style={{ background: 'var(--blue-50)', borderRadius: 6, padding: '8px 10px', marginTop: 4 }}>{r.draft_rationale}</div>
+            <div className="small" style={{ background: 'var(--au-violet-50)', border: '1px solid var(--au-violet-100)', borderRadius: 8, padding: '10px 12px', marginTop: 6 }}>{r.draft_rationale}</div>
           </div>
         )}
         {tab === 'model' && (
           <div>
             <p className="small muted" style={{ marginTop: 0 }}>Exactly what was sent to and received from the LLM. Placeholders such as &lt;PERSON_1&gt; were swapped back to real values only inside this application.</p>
-            <div className="row" style={{ gap: 6 }}>
-              <button type="button" className={`btn btn-sm ${seen === 'in' ? 'btn-primary' : ''}`} onClick={() => setSeen('in')}>Sent to the model</button>
-              <button type="button" className={`btn btn-sm ${seen === 'out' ? 'btn-primary' : ''}`} onClick={() => setSeen('out')}>Model's answer</button>
-            </div>
+            <Tabs look="seg" label="Model input or output" value={seen} onChange={setSeen} tabs={[{ id: 'in', label: 'Sent to the model' }, { id: 'out', label: "Model's answer" }]} />
             <pre className="mono small" style={{ whiteSpace: 'pre-wrap', maxHeight: 480, overflow: 'auto', marginBottom: 0 }}>{JSON.stringify(seen === 'in' ? a.masked_input : a.masked_output, null, 2)}</pre>
           </div>
         )}

@@ -1,10 +1,9 @@
 import { useQueryClient } from '@tanstack/react-query'
-import { createContext, useContext, useEffect, useState, type ReactNode } from 'react'
-import { Link, NavLink, useNavigate } from 'react-router-dom'
+import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react'
+import { NavLink, useLocation, useNavigate } from 'react-router-dom'
 import { ROLES, type User } from '../../../shared/src/index'
 import { api, getUserId, setUserId, useApi } from '../api'
-import { Icon, type IconName } from './icons'
-import { initials } from './ui'
+import { Icon, Logo, type IconName } from '../aureon/aureon-ui'
 
 const MeCtx = createContext<User | null>(null)
 export const useMe = () => useContext(MeCtx)!
@@ -22,86 +21,134 @@ export function useStored<T>(key: string, initial: T): [T, (v: T) => void] {
   return [v, set]
 }
 
+/** Aureon page frame: dark sidebar with foldable groups, white top bar with search and the demo user switcher. */
 export function Layout({ children }: { children: ReactNode }) {
   const users = useApi<User[]>('/users')
   const me = useApi<User>('/me')
   const counts = useApi<any>(me.data ? '/process-counts' : null, { refetchInterval: 30000 })
   const qc = useQueryClient()
   const nav = useNavigate()
+  const loc = useLocation()
   const c = counts.data ?? {}
   const switchUser = (id: string) => { setUserId(id); qc.clear(); nav('/') }
   const [collapsed, setCollapsed] = useStored<boolean>('nav.collapsed', false)
   const [folded, setFolded] = useStored<string[]>('nav.folded', [])
+  const [drawer, setDrawer] = useState(false)
   const isSuper = hasRole(me.data ?? null, 'SUPER_USER')
   const groups: NavGroup[] = [
-    { id: 'overview', label: 'Overview', items: [['/', 'Home', 'home'], ...(isSuper ? [['/scenarios', 'Test scenarios', 'flask'] as NavItem] : [])] },
+    { id: 'overview', label: 'Overview', items: [['/', 'Home', 'dashboard'], ...(isSuper ? [['/scenarios', 'Test scenarios', 'flask'] as NavItem] : [])] },
     { id: 'stageA', label: 'Stage A · Alerts (FAMS)', items: [['/alerts', 'Alert queue', 'bell', c.queue], ['/prevention', 'Prevention desk', 'shield']] },
     { id: 'stageB', label: 'Stage B · Cases (FCMS)', items: [
       ['/cases', 'Fraud cases', 'folder', (c.maker ?? 0) + (c.checker ?? 0) + (c.investigator ?? 0) + (c.reviewer ?? 0) + (c.approver ?? 0)],
-      ['/whistleblower', 'Whistleblower', 'megaphone', c.whistleblower], ['/post-closure', 'Post-closure', 'check', c.postTasks]] },
+      ['/whistleblower', 'Whistleblower', 'flag', c.whistleblower], ['/post-closure', 'Post-closure', 'clipboard-check', c.postTasks]] },
     { id: 'insight', label: 'Insight', items: [['/dashboards', 'Reports & dashboards', 'chart'], ['/calendar', 'Calendar', 'calendar']] },
-    { id: 'ai', label: 'AI agents', items: [['/agents', 'Agent hub', 'cpu']] },
-    { id: 'admin', label: 'Admin', items: [...(isSuper ? [['/admin/activity', 'Employee activity', 'activity'] as NavItem] : []), ['/outbox', 'Email outbox', 'mail'], ['/config', 'Configuration', 'gear']] },
-    { id: 'appendix', label: 'Appendix', items: [['/process', 'Process map', 'map'], ['/who-does-what', 'Who does what', 'users']] },
+    { id: 'ai', label: 'AI agents', items: [['/agents', 'Agent hub', 'chip']] },
+    { id: 'admin', label: 'Admin', items: [...(isSuper ? [['/admin/activity', 'Employee activity', 'activity'] as NavItem] : []), ['/outbox', 'Email outbox', 'mail'], ['/config', 'Configuration', 'sliders']] },
+    { id: 'appendix', label: 'Appendix', items: [['/process', 'Process map', 'cycle'], ['/who-does-what', 'Who does what', 'people']] },
   ]
   const toggleGroup = (id: string) => setFolded(folded.includes(id) ? folded.filter((g) => g !== id) : [...folded, id])
+  // A new page starts at the top, and the mobile drawer closes.
+  useEffect(() => { setDrawer(false); window.scrollTo(0, 0) }, [loc.pathname])
+  useEffect(() => {
+    if (!drawer) return
+    const esc = (e: KeyboardEvent) => { if (e.key === 'Escape') setDrawer(false) }
+    document.addEventListener('keydown', esc)
+    return () => document.removeEventListener('keydown', esc)
+  }, [drawer])
+  // The collapsed (icons only) sidebar applies on wide screens; on phones the sidebar is a full drawer.
+  const mini = collapsed && !drawer
+  const dashboard = loc.pathname === '/dashboards'
   return (
     <MeCtx.Provider value={me.data ?? null}>
-      <div className={`shell${collapsed ? ' nav-collapsed' : ''}`}>
-        <aside className="sidebar">
-          <div className="brand-row">
-            {!collapsed && (
-              <Link to="/" className="brand">
-                <img className="brand-logo" src="/auronova-logo.png" alt="Auronova Consulting" />
-                <div><div className="brand-title">Agentic Fraud Risk Framework</div><div className="brand-sub">FAMS + FCMS</div></div>
-              </Link>
-            )}
-            <button type="button" className="nav-toggle" onClick={() => setCollapsed(!collapsed)} aria-expanded={!collapsed} aria-label={collapsed ? 'Expand sidebar' : 'Collapse sidebar'} title={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}>
-              <Icon name={collapsed ? 'expand' : 'collapse'} size={20} />
-            </button>
-          </div>
-          <nav className="nav" aria-label="Main">
-            {groups.map((g) => {
-              const open = collapsed || !folded.includes(g.id)
-              return (
-                <div key={g.id} className="nav-section">
-                  {collapsed ? <div className="nav-sep" /> : (
-                    <button type="button" className="nav-group" aria-expanded={open} onClick={() => toggleGroup(g.id)}>
-                      <span>{g.label}</span><span className={`nav-chev${open ? ' open' : ''}`}><Icon name="chevron" size={14} /></span>
-                    </button>
-                  )}
-                  {open && g.items.map(([to, label, icon, count]) => (
-                    <NavLink key={to} to={to} end={to === '/'} title={collapsed ? label : undefined} aria-label={collapsed ? label : undefined} className={({ isActive }) => (isActive ? 'active' : '')}>
-                      <Icon name={icon} />
-                      {!collapsed && <span className="nav-label">{label}</span>}
-                      {count ? <span className="nav-count">{count}</span> : null}
-                    </NavLink>
-                  ))}
-                </div>
-              )
-            })}
-          </nav>
-          {!collapsed && <div className="sidebar-foot"><b>Auronova Consulting</b> · prototype<br />Synthetic data only</div>}
-        </aside>
-        <div className="main">
-          <header className="topbar">
-            <GlobalSearch />
-            <div className="user-switch">
-              <div className="right">
-                <div style={{ fontWeight: 600 }}>{me.data?.name ?? '…'}</div>
-                <div className="small muted">{me.data?.roles.map((r) => ROLES[r]).join(' · ')} · {me.data?.entities.join('/')}</div>
-              </div>
-              <div className="avatar">{initials(me.data?.name)}</div>
-              <select value={getUserId()} onChange={(e) => switchUser(e.target.value)} aria-label="Switch user (demo)" style={{ width: 190 }}>
-                {users.data?.map((u) => <option key={u.id} value={u.id}>{u.name}: {u.roles.map((r) => ROLES[r]).join(', ')}</option>)}
-              </select>
+      <div className="app">
+        <div className={`shell${collapsed ? ' nav-collapsed' : ''}`}>
+          <aside className={`sb sidebar${mini ? ' mini' : ''}${drawer ? ' open' : ''}`} aria-label="Main navigation">
+            <div className="sbhead">
+              <span className="sblogo"><Logo dark /></span>
+              {!mini && <span className="sbname"><span className="sbt">Fraud Risk Framework</span><span className="sbsub">Agentic FAMS + FCMS</span></span>}
+              <button type="button" className="iconbtn sbx2" aria-label="Close navigation" onClick={() => setDrawer(false)}><Icon name="close" /></button>
             </div>
-            <div className="accent" />
-          </header>
-          <main className="content">{me.data ? children : me.error ? <div className="alert-box error">Cannot reach the API. Start the server (npm run dev) and seed it (npm run seed).</div> : null}</main>
+            <nav className="sbnav" aria-label="Main">
+              {groups.map((g) => {
+                const open = mini || !folded.includes(g.id)
+                return (
+                  <div key={g.id} className="nav-section">
+                    {mini ? <div className="navlbl" aria-hidden="true" /> : (
+                      <button type="button" className="navlbl navgrp" aria-expanded={open} onClick={() => toggleGroup(g.id)}>
+                        <span className="lbl">{g.label}</span><span className={`navchev${open ? ' open' : ''}`} aria-hidden="true"><Icon name="chevron-down" small /></span>
+                      </button>
+                    )}
+                    {open && g.items.map(([to, label, icon, count]) => (
+                      <NavLink key={to} to={to} end={to === '/'} aria-label={mini ? label : undefined} title={mini ? label : undefined}
+                        className={({ isActive }) => `nv${isActive ? ' on' : ''}`}>
+                        <Icon name={icon} />
+                        {!mini && <span className="lbl">{label}</span>}
+                        {count ? <span className="cnt">{count}</span> : null}
+                      </NavLink>
+                    ))}
+                  </div>
+                )
+              })}
+            </nav>
+            <div className="sbfoot">
+              {!mini && <div className="sbnote">Auronova Consulting prototype · synthetic data only</div>}
+              <div className="powered"><span className="pwlogo"><Logo dark /></span>{!mini && <span className="lbl">Powered by <b>AUREON<sup className="reg">®</sup></b></span>}</div>
+            </div>
+          </aside>
+          {drawer && <button type="button" className="scrim" aria-label="Close navigation" onClick={() => setDrawer(false)} />}
+          <div className="maincol">
+            <header className="hdr">
+              <button type="button" className="iconbtn hamb" aria-label="Open navigation" onClick={() => setDrawer(true)}><Icon name="menu" /></button>
+              <button type="button" className="iconbtn sbtoggle" onClick={() => setCollapsed(!collapsed)} aria-expanded={!collapsed} aria-label={collapsed ? 'Expand sidebar' : 'Collapse sidebar'} title={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}><Icon name="menu" /></button>
+              <div className="brandmark"><img className="bm-logo" src="/auronova-logo.png" alt="Auronova Consulting" /></div>
+              <GlobalSearch />
+              <UserMenu me={me.data} users={users.data ?? []} onSwitch={switchUser} />
+            </header>
+            <main className="content">
+              <div className={`scr${dashboard ? ' exdash' : ''}`}>
+                {me.data ? children : me.error ? <p className="callout red">Cannot reach the API. Start the server (npm run dev) and seed it (npm run seed).</p> : null}
+              </div>
+            </main>
+          </div>
         </div>
       </div>
     </MeCtx.Provider>
+  )
+}
+
+/** Demo only: there is no sign-in, so the user menu offers "View as" for every demo user. */
+function UserMenu({ me, users, onSwitch }: { me?: User; users: User[]; onSwitch: (id: string) => void }) {
+  const [open, setOpen] = useState(false)
+  const btn = useRef<HTMLButtonElement>(null)
+  const panel = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    if (!open) return
+    const away = (e: MouseEvent) => { if (!btn.current?.contains(e.target as Node) && !panel.current?.contains(e.target as Node)) setOpen(false) }
+    const esc = (e: KeyboardEvent) => { if (e.key === 'Escape') { setOpen(false); btn.current?.focus() } }
+    document.addEventListener('mousedown', away); document.addEventListener('keydown', esc)
+    return () => { document.removeEventListener('mousedown', away); document.removeEventListener('keydown', esc) }
+  }, [open])
+  const roles = (u?: User) => u?.roles.map((r) => ROLES[r]).join(' · ') ?? ''
+  return (
+    <>
+      <button type="button" ref={btn} className="usr" aria-expanded={open} aria-haspopup="menu" aria-label="Switch user (demo)" onClick={() => setOpen((o) => !o)}>
+        <span className="av">{me?.name?.[0] ?? '…'}</span>
+        <span className="usrtxt"><span className="nm" style={{ display: 'block' }}>{me?.name ?? '…'}</span><span className="rl" style={{ display: 'block' }}>{roles(me)}{me ? ` · ${me.entities.join('/')}` : ''}</span></span>
+        <Icon name="chevron-down" small />
+      </button>
+      {open && (
+        <div className="menu usrmenu" ref={panel} role="menu" aria-label="View as">
+          <div className="tb-ph">View as (demo users)</div>
+          {users.map((u) => (
+            <button key={u.id} type="button" role="menuitemradio" aria-checked={u.id === getUserId()} className={u.id === getUserId() ? 'on' : undefined} onClick={() => { setOpen(false); onSwitch(u.id) }}>
+              <span className="av">{u.name[0]}</span>
+              <span><b>{u.name}</b><small>{roles(u)}</small></span>
+              {u.id === getUserId() && <Icon name="check" small />}
+            </button>
+          ))}
+        </div>
+      )}
+    </>
   )
 }
 
@@ -123,15 +170,16 @@ function GlobalSearch() {
   const go = (s: Suggestion) => { setOpen(false); setQ(''); nav(s.kind === 'Case' ? `/cases/${s.id}` : `/alerts/${s.id}`) }
   const all = () => { if (q.trim()) { setOpen(false); nav(`/search?q=${encodeURIComponent(q.trim())}`) } }
   return (
-    <form className="search-global" role="search" onSubmit={(e) => { e.preventDefault(); if (open && hi >= 0 && items[hi]) go(items[hi]); else all() }}>
-      <input className="input" value={q} onChange={(e) => { setQ(e.target.value); setOpen(true) }} onFocus={() => setOpen(true)} onBlur={() => setTimeout(() => setOpen(false), 150)}
+    <form className="search-global fld sbx" role="search" onSubmit={(e) => { e.preventDefault(); if (open && hi >= 0 && items[hi]) go(items[hi]); else all() }}>
+      <span className="sic"><Icon name="search" small /></span>
+      <input value={q} onChange={(e) => { setQ(e.target.value); setOpen(true) }} onFocus={() => setOpen(true)} onBlur={() => setTimeout(() => setOpen(false), 150)}
         onKeyDown={(e) => { if (e.key === 'ArrowDown') { e.preventDefault(); setHi((h) => Math.min(items.length - 1, h + 1)) } else if (e.key === 'ArrowUp') { e.preventDefault(); setHi((h) => Math.max(-1, h - 1)) } else if (e.key === 'Escape') setOpen(false) }}
-        placeholder="Global search: CIF, name, Alert ID, Case ID, national ID, passport, SR…" aria-label="Global search" aria-autocomplete="list" aria-expanded={open && items.length > 0} />
+        placeholder="Search CIF, name, alert, case, national ID, passport, SR…" aria-label="Global search" aria-autocomplete="list" aria-expanded={open && items.length > 0} />
       {open && q.trim().length >= 2 && items.length > 0 && (
         <div className="suggest" role="listbox" aria-label="Search suggestions">
           {items.map((s, i) => (
             <a key={s.kind + s.id} role="option" aria-selected={i === hi} className={i === hi ? 'on' : ''} href={s.kind === 'Case' ? `/cases/${s.id}` : `/alerts/${s.id}`} onMouseDown={(e) => { e.preventDefault(); go(s) }}>
-              <span className="kind">{s.kind}</span><span>{s.label}</span><span className="sub">{s.sub}</span>
+              <span className="sg-kind">{s.kind}</span><span>{s.label}</span><span className="sg-sub">{s.sub}</span>
             </a>
           ))}
           <div className="suggest-all" onMouseDown={(e) => { e.preventDefault(); all() }}>Press Enter to see all results for "{q.trim()}"</div>

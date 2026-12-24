@@ -61,7 +61,7 @@ test('TC-A01 alert to closed case: Confirmed Fraud, Maker, Checker, Investigator
   await btn(page, /^Pick up from/).click()
   await actWithComment(page, 'Approve (final report + close)', 'Approved.')
   await expectHeaderStatus(page, 'Final report generated and closed')
-  await expect(main(page).locator('.page-head h1')).toContainText('Frozen')
+  await expect(main(page).locator('.page-head')).toContainText('Frozen')
   await section(page, 'Post-closure activity')
   await expect(main(page)).toContainText('Op Risk Event')
 })

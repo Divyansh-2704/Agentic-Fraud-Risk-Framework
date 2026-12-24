@@ -45,9 +45,9 @@ export async function saveDraft(page: Page) {
   await expect(toast(page)).toContainText('Saved')
 }
 
-/** The case or alert header shows the current status as a badge next to the ID. */
+/** The case or alert record header shows the current status as a pill in its facts row. */
 export async function expectHeaderStatus(page: Page, status: string) {
-  await expect(main(page).locator('.page-head h1')).toContainText(status)
+  await expect(main(page).locator('.page-head')).toContainText(status)
 }
 
 /** Select an alert section (tab) in the alert page's left side panel. */

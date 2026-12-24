@@ -1,5 +1,6 @@
 import { useRef, useState } from 'react'
 import { api, useAct } from '../api'
+import { Icon } from '../aureon/aureon-ui'
 import { Field, Select } from './ui'
 
 const FOLDERS = ['General', 'Account statements', 'Interview transcripts', 'Recordings', 'Recall requests', 'Police reports', 'Emails', 'Whistleblower']
@@ -41,7 +42,7 @@ export function EvidenceUpload({ path, checklist }: { path: string; checklist?: 
   }
 
   return (
-    <div className="stack" style={{ marginTop: 12, padding: 12, background: 'var(--blue-50)', borderRadius: 8 }}>
+    <div className="stack" style={{ marginTop: 12, padding: 12, background: 'var(--au-primary-50)', borderRadius: 8 }}>
       <div className="form-grid">
         <Field label="Folder"><Select value={folder} onChange={setFolder} placeholder="" options={FOLDERS} /></Field>
         {checklist && <Field label="Link to checklist item"><Select value={cl} onChange={setCl} placeholder="None" options={checklist.map((c) => ({ value: c.id, label: `${c.id} · ${c.title}` }))} /></Field>}
@@ -57,7 +58,7 @@ export function EvidenceUpload({ path, checklist }: { path: string; checklist?: 
               <li key={p.key}>
                 <span className="pf-name" title={p.file.name}>{p.file.name}</span>
                 <span className="small muted">{fmtSize(p.file.size)} · {p.folder}{p.checklist ? ` · ${p.checklist}${clTitle(p.checklist) ? ` ${clTitle(p.checklist)}` : ''}` : ''}</span>
-                <button type="button" className="btn btn-sm btn-ghost pf-remove" disabled={busy} aria-label={`Remove ${p.file.name}`} title="Remove from the list" onClick={() => remove(p.key)}>✕ Remove</button>
+                <button type="button" className="btn btn-sm btn-ghost pf-remove" disabled={busy} aria-label={`Remove ${p.file.name}`} title="Remove from the list" onClick={() => remove(p.key)}><Icon name="trash" small />Remove</button>
               </li>
             ))}
           </ul>

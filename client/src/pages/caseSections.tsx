@@ -4,6 +4,7 @@ import { api, useAct, useApi } from '../api'
 import { EvidenceUpload } from '../components/Evidence'
 import { ReportButtons } from '../components/SendReport'
 import { useMe } from '../components/Layout'
+import { Icon } from '../aureon/aureon-ui'
 import { Badge, Card, DataTable, Field, fmtAed, fmtDate, fmtDateTime, fmtNum, Modal, Select, StatusBadge } from '../components/ui'
 import { EvidenceList } from './AlertWorkspace'
 
@@ -31,7 +32,7 @@ export function CheckAuto({ p, prefixes = [], rows = [] }: { p: SecProps; prefix
   return <button className="btn btn-sm btn-auto" title="Confirm you have checked the highlighted auto-filled values" onClick={async () => {
     if (p.dirty) await p.save?.()
     await act(() => api(`/cases/${p.full.case.id}/autofill/check`, { method: 'POST', body: { paths, rows } }), `${n} auto-filled value(s) marked as checked`)
-  }}>✓ Mark as checked ({n})</button>
+  }}><Icon name="check" small />Mark as checked ({n})</button>
 }
 const autoRow = (r: any) => (r.autofilled === 1 ? 'auto' : '')
 
@@ -244,7 +245,7 @@ export function MandatoryActionsSection(p: SecProps) {
       </Card>
       <Card title="Precautionary actions (inherited from the alert, FR-CASE-018..020)">
         {pre.length ? pre.map((x, i) => (
-          <div key={i} className="row" style={{ padding: '6px 0', borderBottom: '1px solid #eef3f8' }}>
+          <div key={i} className="row" style={{ padding: '6px 0', borderBottom: '1px solid var(--au-line-soft)' }}>
             <Badge tone="outline">{x.category}</Badge><b style={{ minWidth: 260 }}>{x.step}</b>
             {(PRECAUTION_CATALOGUE.find((s) => s.step === x.step)?.fields ?? []).map((f) => <input key={f} className="input" style={{ width: 160 }} placeholder={f} disabled={!p.editable} value={x.vals?.[f] ?? ''} onChange={(e) => setPre(pre.map((y, j) => (j === i ? { ...y, vals: { ...y.vals, [f]: e.target.value } } : y)))} />)}
             {p.editable && <button className="btn btn-sm btn-danger" onClick={() => setPre(pre.filter((_, j) => j !== i))}>Remove</button>}
@@ -343,8 +344,8 @@ export function FinancialImpactSection(p: SecProps) {
         <Field label="Net loss (computed = gross − recovery)"><input className="input" disabled value={fmtAed(n('gross') - n('recovery'))} /></Field>
         <Txt p={p} s="financialImpact" k="memoRef" label="Memo ref no." />
       </div>
-      {errs.length > 0 ? <div className="alert-box error" style={{ marginTop: 12 }}><div>{errs.map((e) => <div key={e}>✕ {e}</div>)}</div></div> : <div className="alert-box ok" style={{ marginTop: 12 }}>All financial validations pass.</div>}
-      {!fi.memoRef && <div className="small" style={{ color: 'var(--orange-700)', marginTop: 6 }}>Please enter the Memo Ref Number.</div>}
+      {errs.length > 0 ? <div className="alert-box error" style={{ marginTop: 12 }}><div>{errs.map((e) => <div key={e}>• {e}</div>)}</div></div> : <div className="alert-box ok" style={{ marginTop: 12 }}>All financial validations pass.</div>}
+      {!fi.memoRef && <div className="small" style={{ color: 'var(--au-amber-700)', marginTop: 6 }}>Please enter the Memo Ref Number.</div>}
     </Card>
   )
 }
@@ -370,11 +371,11 @@ export function ChecklistSection(p: SecProps & { canWork: boolean }) {
                 <td style={{ minWidth: 200 }}>{i.title}</td>
                 <td style={{ width: 140 }}><Select disabled={!p.canWork} value={i.assigned_to} onChange={(v) => upd(i.id, { assigned_to: v })} options={fpi.map((u) => ({ value: u.id, label: u.name }))} /></td>
                 <td style={{ width: 140 }}><input className="input" type="date" disabled={!p.canWork} value={i.target_date ?? ''} onChange={(e) => upd(i.id, { target_date: e.target.value })} /></td>
-                <td><button className={`btn btn-sm ${i.status === 'Completed' ? 'btn-primary' : ''}`} disabled={!p.canWork} onClick={() => upd(i.id, { status: i.status === 'Completed' ? 'Open' : 'Completed' })}>{i.status === 'Completed' ? '✓ Done' : 'Open'}</button></td>
+                <td><button className={`btn btn-sm ${i.status === 'Completed' ? 'btn-primary' : ''}`} disabled={!p.canWork} onClick={() => upd(i.id, { status: i.status === 'Completed' ? 'Open' : 'Completed' })}>{i.status === 'Completed' ? <><Icon name="check" small />Done</> : 'Open'}</button></td>
                 <td><button className="btn btn-sm btn-ghost" onClick={() => setOpen(open === i.id ? null : i.id)}>{logs.length} entr{logs.length === 1 ? 'y' : 'ies'} {open === i.id ? '▲' : '▼'}</button></td>
-                <td>{p.canWork && <button className="btn btn-sm btn-danger" onClick={() => act(() => api(`/cases/${c.id}/checklist/${i.id}`, { method: 'DELETE' }), 'Removed')}>✕</button>}</td>
+                <td>{p.canWork && <button className="btn btn-sm btn-danger" onClick={() => act(() => api(`/cases/${c.id}/checklist/${i.id}`, { method: 'DELETE' }), 'Removed')} aria-label="Remove checklist item" title="Remove"><Icon name="trash" small /></button>}</td>
               </tr>,
-              open === i.id && <tr key={`${i.id}-log`}><td colSpan={7} style={{ background: 'var(--blue-50)' }}><LogEntries p={p} logs={logs} checklistId={i.id} /></td></tr>,
+              open === i.id && <tr key={`${i.id}-log`}><td colSpan={7} style={{ background: 'var(--au-primary-50)' }}><LogEntries p={p} logs={logs} checklistId={i.id} /></td></tr>,
             ]
           })}
         </tbody>
@@ -398,7 +399,7 @@ function LogEntries({ p, logs, checklistId }: { p: SecProps & { canWork: boolean
   return (
     <div className="stack" style={{ gap: 8 }}>
       {logs.map((l) => (
-        <div key={l.id} className={`row ${l.autofilled === 1 ? 'auto-row' : ''}`} title={l.autofilled === 1 ? 'Drafted by the auto-fill from case facts: check it, tick "Include in report" if it belongs in the final report' : undefined} style={{ alignItems: 'flex-start', borderBottom: '1px solid var(--border)', paddingBottom: 6 }}>
+        <div key={l.id} className={`row ${l.autofilled === 1 ? 'auto-row' : ''}`} title={l.autofilled === 1 ? 'Drafted by the auto-fill from case facts: check it, tick "Include in report" if it belongs in the final report' : undefined} style={{ alignItems: 'flex-start', borderBottom: '1px solid var(--au-line)', paddingBottom: 6 }}>
           <span className="mono small" style={{ minWidth: 86 }}>{l.date}</span>
           <div style={{ flex: 1 }}><div>{l.description}</div>{l.finding && <div className="small"><b>Finding:</b> {l.finding}</div>}<div className="small muted">{l.actor === 'system' ? 'System (auto-fill draft)' : l.actor_name}{l.checklist_id && !checklistId ? ` · ${l.checklist_id}` : ''}</div></div>
           <label className="check small"><input type="checkbox" disabled={!p.canWork} checked={l.include_in_report} onChange={(e) => act(() => api(`/cases/${c.id}/log/${l.id}`, { method: 'PUT', body: { include_in_report: e.target.checked } }), 'Updated')} />Include in final report</label>
@@ -469,7 +470,7 @@ export function DiffSection({ full }: { full: any }) {
     <Card title="Show Diff: previous value vs new value" pad={false}>
       <DataTable rows={rows} exportName={`${full.case.id}-diff`} cols={[
         { key: 'ts', label: 'When', render: (r) => fmtDateTime(r.ts) }, { key: 'who', label: 'Who' }, { key: 'field', label: 'Field', render: (r) => <span className="mono small">{r.field}</span> },
-        { key: 'from', label: 'Previous value', render: (r) => <span style={{ color: 'var(--red)' }}>{show(r.from)}</span> }, { key: 'to', label: 'New value', render: (r) => <span style={{ color: 'var(--navy)', fontWeight: 600 }}>{show(r.to)}</span> }]} empty="No edits recorded yet." />
+        { key: 'from', label: 'Previous value', render: (r) => <span style={{ color: 'var(--au-red-600)' }}>{show(r.from)}</span> }, { key: 'to', label: 'New value', render: (r) => <span style={{ color: 'var(--au-slate-900)', fontWeight: 600 }}>{show(r.to)}</span> }]} empty="No edits recorded yet." />
     </Card>
   )
 }
@@ -517,7 +518,7 @@ export function PostClosureSection({ full }: { full: any }) {
         {!c.closed ? <div className="muted">Available after the case is closed.</div> : (
           <div className="stack">
             {pending && (
-              <div className="alert-box warn" style={{ justifyContent: 'space-between' }}>
+              <div className="alert-box warn" style={{ display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between' }}>
                 <div>Pending: <b>{fmtAed(pending.amount)}</b> via {pending.mode} on {pending.date} by {pending.maker_name}. {pending.comment}</div>
                 {canCheck && pending.maker_id !== me.id && <div className="row"><button className="btn btn-sm btn-primary" onClick={() => act(() => api(`/cases/${c.id}/recoveries/${pending.id}/decide`, { method: 'POST', body: { approve: true, comment: 'Verified against bank credit advice' } }), 'Recovery approved: main case updated')}>Approve</button><button className="btn btn-sm btn-danger" onClick={() => act(() => api(`/cases/${c.id}/recoveries/${pending.id}/decide`, { method: 'POST', body: { approve: false, comment: 'Evidence insufficient' } }), 'Recovery rejected')}>Reject</button></div>}
                 {pending.maker_id === me.id && <span className="small">Waiting for a different checker.</span>}

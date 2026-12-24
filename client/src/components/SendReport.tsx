@@ -90,7 +90,7 @@ function EmailBox({ value, onChange, recent, taken }: { value: string[]; onChang
           onChange={(e) => { setText(e.target.value); setError('') }} onKeyDown={onKey} onPaste={onPaste} onBlur={() => text.trim() && commit(text)} />
         <datalist id="recent-report-emails">{suggestions.map((a) => <option key={a} value={a} />)}</datalist>
       </div>
-      {error && <div className="small" role="alert" style={{ color: 'var(--red)' }}>{error}</div>}
+      {error && <div className="small" role="alert" style={{ color: 'var(--au-red-600)' }}>{error}</div>}
       {suggestions.length > 0 && (
         <div className="row small" style={{ gap: 6 }}>
           <span className="muted">Used before:</span>

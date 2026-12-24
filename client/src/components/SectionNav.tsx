@@ -1,11 +1,11 @@
-import { Icon } from './icons'
+import { Icon } from '../aureon/aureon-ui'
 import { useStored } from './Layout'
 
 export type Section = { id: string; label: string; group?: string; badge?: number | string }
 
 /**
  * Left section list of a workspace (alert or case). Each entry opens only its own section.
- * Group headings (amber label + divider) fold open or closed; the open section always stays visible.
+ * Group headings (label + divider) fold open or closed; the open section always stays visible.
  * The whole list collapses to a slim strip; the parent puts `sp-collapsed` on the grid when it does.
  */
 export function SectionNav({ label, sections, active, onSelect, collapsed, onToggle }: {
@@ -17,13 +17,13 @@ export function SectionNav({ label, sections, active, onSelect, collapsed, onTog
   const item = (s: Section) => (
     <button key={s.id} type="button" className={`sp ${active === s.id ? 'on' : ''}`} aria-current={active === s.id ? 'true' : undefined} onClick={() => onSelect(s.id)}>
       <span>{s.label}</span>
-      <span className="sp-end">{s.badge ? <span className="badge badge-outline">{s.badge}</span> : null}<span className="sp-arrow" aria-hidden="true"><Icon name="chevron" size={14} /></span></span>
+      <span className="sp-end">{s.badge ? <span className="pill">{s.badge}</span> : null}<span className="sp-arrow" aria-hidden="true"><Icon name="chevron-right" small /></span></span>
     </button>
   )
   return (
-    <nav className={`sidepanel card card-pad${collapsed ? ' collapsed' : ''}`} aria-label={label}>
+    <nav className={`sidepanel card${collapsed ? ' collapsed' : ''}`} aria-label={label}>
       <button type="button" className="sp-toggle" onClick={onToggle} aria-expanded={!collapsed} title={collapsed ? 'Show sections' : 'Hide sections'}>
-        <Icon name={collapsed ? 'expand' : 'collapse'} size={18} />{!collapsed && <span>Sections</span>}
+        <Icon name={collapsed ? 'chevron-right' : 'chevron-left'} small />{!collapsed && <span>Sections</span>}
       </button>
       {!collapsed && groups.map((g) => {
         const items = sections.filter((s) => (s.group ?? '') === g)
@@ -37,7 +37,7 @@ export function SectionNav({ label, sections, active, onSelect, collapsed, onTog
               <span className="sp-group-label">{g}</span>
               <span className="sp-rule" aria-hidden="true" />
               {!open && <span className="sp-group-count">{items.length}</span>}
-              <span className={`sp-chev${open ? ' open' : ''}`} aria-hidden="true"><Icon name="chevron" size={13} /></span>
+              <span className={`sp-chev${open ? ' open' : ''}`} aria-hidden="true"><Icon name="chevron-down" small /></span>
             </button>
             {shown.length > 0 && <div className="sp-items">{shown.map(item)}</div>}
           </div>

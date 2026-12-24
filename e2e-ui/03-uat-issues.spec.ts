@@ -35,7 +35,7 @@ test('#3 / #22 TC-C16 team mailboxes: Fraud Ops and FP&I users see their team em
 
 test('#4 TC-A02 rule precision shows last-7-days activity and the last decision per rule', async ({ page }) => {
   await openAs(page, 'u-super', '/dashboards')
-  const card = main(page).locator('.card', { hasText: 'Rule precision: feedback to DSP' })
+  const card = main(page).locator('.ccard', { hasText: 'Rule precision: feedback to DSP' })
   await expect(card.locator('th', { hasText: 'Last 7 days' })).toBeVisible()
   await expect(card.locator('th', { hasText: 'Last decision' })).toBeVisible()
   await expect(card.locator('tbody tr', { hasText: 'DSP-R205' })).toBeVisible()
@@ -115,7 +115,7 @@ test('#13 TC-A12 the overdue row is shaded red in the alert queue', async ({ pag
   const row = main(page).locator('tr.overdue', { hasText: 'ALT-TC-A12' })
   await expect(row).toBeVisible()
   const bg = await row.locator('td').nth(1).evaluate((td) => getComputedStyle(td).backgroundColor)
-  expect(bg).toBe('rgb(255, 241, 241)')
+  expect(bg).toBe('rgb(254, 242, 242)') // Aureon red-50
 })
 
 test('#14 TC-B03 recent prevention decisions are newest first', async ({ page }) => {

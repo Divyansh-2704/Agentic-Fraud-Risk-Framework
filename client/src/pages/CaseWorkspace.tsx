@@ -3,6 +3,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { CASE_ACTION_LABELS, type CaseAction } from '../../../shared/src/index'
 import { api, getUserId, useAct, useApi } from '../api'
+import { Icon, Tracker, type IconName } from '../aureon/aureon-ui'
 import { AiAssist } from '../components/AiAssist'
 import { hasRole, useMe, useStored } from '../components/Layout'
 import { SectionNav } from '../components/SectionNav'
@@ -11,7 +12,10 @@ import { Badge, Card, CommentModal, ConfirmModal, ErrorBox, Field, fmtAed, fmtDa
 import { ownerLabel } from './CaseList'
 import * as S from './caseSections'
 
-const STD_STAGES = ['Fraud Ops Maker', 'Fraud Ops Checker', 'FP&I Investigator', 'FP&I Reviewer', 'FP&I Approver', 'Closed']
+const STD_STAGES: { label: string; icon: IconName }[] = [
+  { label: 'Fraud Ops Maker', icon: 'file-plus' }, { label: 'Fraud Ops Checker', icon: 'shield-check' }, { label: 'FP&I Investigator', icon: 'search' },
+  { label: 'FP&I Reviewer', icon: 'clipboard-check' }, { label: 'FP&I Approver', icon: 'tasks' }, { label: 'Closed', icon: 'archive' },
+]
 function stageIndex(c: any) {
   if (c.closed) return 5
   switch (c.owner) { case 'FO_MAKER': return 0; case 'FO_CHECKER': return 1; case 'FPI_INVESTIGATOR': return 2; case 'FPI_REVIEWER': return 3; case 'FPI_APPROVER': return 4; default: return 0 }
@@ -65,31 +69,43 @@ function CaseView({ full }: { full: any }) {
 
   return (
     <>
-      <div className="page-head">
-        <div>
-          <div className="crumbs"><Link to={wb ? '/whistleblower' : '/cases'}>{wb ? 'Whistleblower cases' : 'Fraud cases'}</Link> / {c.id}</div>
-          <h1 className="row">{c.id} <StatusBadge s={c.status} /> <PriorityBadge p={c.priority} /> {wb && <Badge tone="orange">Whistleblower</Badge>} {c.frozen && <Badge tone="grey">Frozen</Badge>} {c.disabled && <Badge tone="red">Disabled</Badge>}</h1>
-          <p>{c.customer_name ?? 'No customer yet'} {c.cif && <>· CIF <span className="mono">{c.cif}</span></>} · {c.entity} · {c.risk_l1 ?? 'Unclassified'}{c.risk_title ? ` / ${c.risk_title}` : ''} · {c.complexity ?? '–'} · TAT {fmtDur(c.tat_ms)}</p>
-        </div>
-        <div className="row">
-          <ReportButtons c={c} save={dirty && editable ? save : undefined} />
+      <div>
+        <div className="crumbs"><Link to={wb ? '/whistleblower' : '/cases'}>{wb ? 'Whistleblower cases' : 'Fraud cases'}</Link><span>›</span><span className="mono">{c.id}</span></div>
+        <div className="mhead page-head">
+          <div style={{ minWidth: 0 }}>
+            <h1>{c.customer_name ?? (wb ? 'Whistleblower case' : 'Fraud case')}</h1>
+            <div className="meta">
+              <span>ID: <b className="mono">{c.id}</b></span>
+              <span>Status: <StatusBadge s={c.status} /></span>
+              <span>Priority: <PriorityBadge p={c.priority} /></span>
+              {wb && <Badge tone="violet">Whistleblower</Badge>} {c.frozen && <Badge>Frozen</Badge>} {c.disabled && <Badge tone="bad">Disabled</Badge>}
+              {c.cif && <span>CIF: <b className="mono">{c.cif}</b></span>}
+              <span>Entity: <b>{c.entity}</b></span>
+              <span>Risk: <b>{c.risk_l1 ?? 'Unclassified'}{c.risk_title ? ` / ${c.risk_title}` : ''}</b></span>
+              <span>Complexity: <b>{c.complexity ?? '–'}</b></span>
+              <span>TAT: <b>{fmtDur(c.tat_ms)}</b></span>
+            </div>
+          </div>
+          <div className="row">
+            <ReportButtons c={c} save={dirty && editable ? save : undefined} />
+          </div>
         </div>
       </div>
       {!wb ? (
-        <div className="stage-bar" style={{ marginBottom: 16 }}>
-          {STD_STAGES.map((s, i) => <div key={s} className={`stage ${i < idx ? 'done' : i === idx ? 'current' : ''}`}>{s}{i === 5 && c.closed ? `: ${c.status.replace('Final report generated and closed', 'final report')}` : ''}</div>)}
-        </div>
-      ) : (
-        <div className="stage-bar" style={{ marginBottom: 16 }}>
-          {['FP&I creates (Draft)', 'HR / Governance investigate', 'Closed'].map((s, i) => { const wi = c.status === 'Draft' ? 0 : c.status === 'Under Investigation' ? 1 : 2; return <div key={s} className={`stage ${i < wi ? 'done' : i === wi ? 'current' : ''}`}>{s}</div> })}
-        </div>
-      )}
-      {c.status === 'Return for re-work' && <div className="alert-box error" style={{ marginBottom: 12 }}>Returned for rework to the {ownerLabel(c.owner)}. See the latest comment in the audit trail: “{full.audit.find((a: any) => /return/i.test(a.action))?.comment}”</div>}
-      <div className={`ws${navCollapsed ? ' sp-collapsed' : ''}`}>
+        <Tracker current={c.closed ? STD_STAGES.length : idx} stages={STD_STAGES.map((s, i) => ({
+          label: s.label, icon: s.icon,
+          note: i < idx || c.closed ? (i === 5 ? c.status.replace('Final report generated and closed', 'Final report') : 'Completed') : i === idx ? 'Current stage' : 'Not started',
+        }))} />
+      ) : (() => {
+        const wi = c.status === 'Draft' ? 0 : c.status === 'Under Investigation' ? 1 : 3
+        return <Tracker current={wi} stages={([{ label: 'FP&I creates (Draft)', icon: 'file-plus' }, { label: 'HR / Governance investigate', icon: 'search' }, { label: 'Closed', icon: 'archive' }] as { label: string; icon: IconName }[]).map((s, i) => ({ ...s, note: i < wi ? 'Completed' : i === wi ? 'Current stage' : 'Not started' }))} />
+      })()}
+      {c.status === 'Return for re-work' && <div className="alert-box warn">Returned for rework to the {ownerLabel(c.owner)}. See the latest comment in the audit trail: “{full.audit.find((a: any) => /return/i.test(a.action))?.comment}”</div>}
+      <div className={`wsgrid${navCollapsed ? ' sp-collapsed' : ''}`}>
         <SectionNav label="Case sections" sections={sections} active={sec} onSelect={setSec} collapsed={navCollapsed} onToggle={() => setNavCollapsed(!navCollapsed)} />
         <div className="stack">
           {dirty && editable && (
-            <div className="alert-box warn" style={{ position: 'sticky', top: 66, zIndex: 5, justifyContent: 'space-between', alignItems: 'center' }}>
+            <div className="alert-box warn" style={{ position: 'sticky', top: 76, zIndex: 5, display: 'flex', gap: 10, flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center' }}>
               <span>Unsaved changes. You can save a draft even if mandatory fields are missing (FR-CASE-026).</span>
               <div className="row"><button className="btn btn-sm" onClick={() => setDraft(init)}>Discard</button><button className="btn btn-sm btn-primary" onClick={save}>Save draft</button></div>
             </div>
@@ -171,7 +187,7 @@ function ActionRail({ full, dirty, save }: { full: any; dirty: boolean; save: ()
           {full.people.reviewer && <><dt>Reviewer</dt><dd>{full.people.reviewer}</dd></>}
           {full.people.approver && <><dt>Approver</dt><dd>{full.people.approver}</dd></>}
           {full.alert && <><dt>From alert</dt><dd><Link to={`/alerts/${full.alert.id}`} className="mono">{full.alert.id}</Link></dd></>}
-          {c.returned_count > 0 && <><dt>Rework loops</dt><dd style={{ color: 'var(--red)' }}>{c.returned_count}</dd></>}
+          {c.returned_count > 0 && <><dt>Rework loops</dt><dd style={{ color: 'var(--au-red-600)' }}>{c.returned_count}</dd></>}
           {c.routing_note && <><dt>Routing</dt><dd className="small">{c.routing_note}</dd></>}
         </dl>
         {full.qa?.canAutofill && c.assigned_to === me.id && !c.frozen && <AutofillBox full={full} dirty={dirty} save={save} />}
@@ -254,7 +270,7 @@ function QaPanel({ checks }: { checks: { label: string; status: 'ok' | 'warn' | 
       <div className="kpi-label">Checks before you decide</div>
       {checks.map((x) => (
         <div key={x.label} className={`qa-row qa-${x.status}`}>
-          <span className="qa-ico">{x.status === 'ok' ? '✓' : x.status === 'warn' ? '!' : 'i'}</span>
+          <span className="qa-ico">{x.status === 'ok' ? <Icon name="check" small /> : x.status === 'warn' ? '!' : 'i'}</span>
           <div><b>{x.label}</b><div className="small muted">{x.detail}</div></div>
         </div>
       ))}

@@ -49,32 +49,32 @@ export function ProcessMap() {
     { d: `M${cx('ca')},${n.ca.y + n.ca.h} L ${cx('ca')},${n.out.y}` },
   ]
   function path(a: P, b: P) { return `M${a[0]},${a[1]} L${b[0]},${b[1]}` }
-  const fill = { sys: '#ffffff', step: 'var(--blue-100)', decision: 'var(--orange-50)', end: 'var(--orange-100)' }
-  const stroke = { sys: 'var(--navy)', step: 'var(--navy)', decision: 'var(--orange)', end: 'var(--orange-700)' }
+  const fill = { sys: 'var(--au-white)', step: 'var(--au-primary-50)', decision: 'var(--au-violet-50)', end: 'var(--au-green-50)' }
+  const stroke = { sys: 'var(--au-slate-400)', step: 'var(--au-primary-600)', decision: 'var(--au-violet-600)', end: 'var(--au-green-600)' }
   return (
     <>
       <div className="page-head">
         <div>
           <div className="crumbs">Appendix</div>
           <h1>The whole process on one page</h1>
-          <p>Read top to bottom: alerts come in (Stage A), real fraud becomes a case (Stage B), cases are closed and reported. Click a station to open its queue. Amber numbers are live counts.</p>
+          <p>Read top to bottom: alerts come in (Stage A), real fraud becomes a case (Stage B), cases are closed and reported. Click a station to open its queue. Blue numbers are live counts.</p>
         </div>
       </div>
-      <div className="grid" style={{ gridTemplateColumns: 'minmax(0, 1fr) 320px' }}>
+      <div className="grid side" style={{ gridTemplateColumns: 'minmax(0, 1fr) 320px' }}>
         <Card pad={false}>
           <svg viewBox="0 0 1000 1110" style={{ width: '100%', display: 'block' }} role="img" aria-label="Fraud process map">
             <defs>
-              <marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#7a7e9c" /></marker>
-              <marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#c62828" /></marker>
+              <marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="var(--au-slate-400)" /></marker>
+              <marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="var(--au-amber-600)" /></marker>
             </defs>
-            <rect x="40" y="92" width="450" height="340" rx="14" fill="none" stroke="var(--navy)" strokeDasharray="6 5" />
-            <text x="56" y="86" fontSize="13" fontWeight="700" fill="var(--navy)" stroke="#fff" strokeWidth={5} paintOrder="stroke">STAGE A · ALERT MANAGEMENT (FAMS, Section 4)</text>
-            <rect x="540" y="360" width="440" height="500" rx="14" fill="none" stroke="var(--navy)" strokeDasharray="6 5" />
-            <text x="556" y="354" fontSize="13" fontWeight="700" fill="var(--navy)" stroke="#fff" strokeWidth={5} paintOrder="stroke">STAGE B · FRAUD CASE MANAGEMENT (FCMS, Section 5)</text>
+            <rect x="40" y="92" width="450" height="340" rx="14" fill="none" stroke="var(--au-slate-300)" strokeDasharray="6 5" />
+            <text x="56" y="86" fontSize="12" fontWeight="700" letterSpacing=".06em" fill="var(--au-slate-500)" stroke="var(--au-white)" strokeWidth={5} paintOrder="stroke">STAGE A · ALERT MANAGEMENT (FAMS, Section 4)</text>
+            <rect x="540" y="360" width="440" height="500" rx="14" fill="none" stroke="var(--au-slate-300)" strokeDasharray="6 5" />
+            <text x="556" y="354" fontSize="12" fontWeight="700" letterSpacing=".06em" fill="var(--au-slate-500)" stroke="var(--au-white)" strokeWidth={5} paintOrder="stroke">STAGE B · FRAUD CASE MANAGEMENT (FCMS, Section 5)</text>
             {edges.map((e, i) => (
               <g key={i}>
-                <path d={e.d} fill="none" stroke={e.red ? '#c62828' : '#7a7e9c'} strokeWidth={e.red ? 2.2 : 1.4} markerEnd={`url(#${e.red ? 'arr' : 'ar'})`} />
-                {e.label && <text x={e.lx} y={e.ly} fontSize="11" fill={e.red ? '#c62828' : '#1c2045'}>{e.label}</text>}
+                <path d={e.d} fill="none" stroke={e.red ? 'var(--au-amber-600)' : 'var(--au-slate-400)'} strokeWidth={e.red ? 2.2 : 1.4} markerEnd={`url(#${e.red ? 'arr' : 'ar'})`} />
+                {e.label && <text x={e.lx} y={e.ly} fontSize="11" fill={e.red ? 'var(--au-amber-700)' : 'var(--au-slate-600)'}>{e.label}</text>}
               </g>
             ))}
             {nodes.map((x) => (
@@ -82,14 +82,14 @@ export function ProcessMap() {
                 {x.kind === 'decision'
                   ? <polygon points={`${x.x + x.w / 2},${x.y} ${x.x + x.w},${x.y + x.h / 2} ${x.x + x.w / 2},${x.y + x.h} ${x.x},${x.y + x.h / 2}`} fill={fill[x.kind]} stroke={stroke[x.kind]} strokeWidth="1.6" />
                   : <rect x={x.x} y={x.y} width={x.w} height={x.h} rx={x.kind === 'sys' ? 3 : 12} fill={fill[x.kind]} stroke={stroke[x.kind]} strokeWidth="1.6" />}
-                {x.label.map((l, i) => <text key={i} x={x.x + x.w / 2} y={x.y + x.h / 2 + (i - (x.label.length - 1) / 2) * 15 + 4} textAnchor="middle" fontSize={i === 0 ? 13 : 11} fontWeight={i === 0 ? 650 : 400} fill="var(--navy-900)">{l}</text>)}
+                {x.label.map((l, i) => <text key={i} x={x.x + x.w / 2} y={x.y + x.h / 2 + (i - (x.label.length - 1) / 2) * 15 + 4} textAnchor="middle" fontSize={i === 0 ? 13 : 11} fontWeight={i === 0 ? 650 : 400} fill="var(--au-slate-900)" fontFamily="var(--au-font)">{l}</text>)}
                 {typeof x.count === 'number' && (
-                  <g><circle cx={x.x + x.w - (x.kind === 'decision' ? x.w / 2 - 50 : 4)} cy={x.y + (x.kind === 'decision' ? 16 : 0)} r="14" fill="var(--orange)" /><text x={x.x + x.w - (x.kind === 'decision' ? x.w / 2 - 50 : 4)} y={x.y + (x.kind === 'decision' ? 20 : 4)} textAnchor="middle" fontSize="11.5" fontWeight="700" fill="var(--navy-900)">{x.count}</text></g>
+                  <g><circle cx={x.x + x.w - (x.kind === 'decision' ? x.w / 2 - 50 : 4)} cy={x.y + (x.kind === 'decision' ? 16 : 0)} r="14" fill="var(--au-primary-600)" /><text x={x.x + x.w - (x.kind === 'decision' ? x.w / 2 - 50 : 4)} y={x.y + (x.kind === 'decision' ? 20 : 4)} textAnchor="middle" fontSize="11.5" fontWeight="700" fill="var(--au-white)">{x.count}</text></g>
                 )}
                 {x.agent?.map((a, i) => (
                   <g key={a} onClick={(e) => { e.stopPropagation(); nav('/agents') }}>
-                    <circle cx={x.x - 16 - i * 26} cy={x.y + x.h / 2} r="11" fill="#fff" stroke="var(--blue-500)" strokeDasharray="3 2" />
-                    <text x={x.x - 16 - i * 26} y={x.y + x.h / 2 + 4} textAnchor="middle" fontSize="10" fontWeight="700" fill="var(--blue-500)">{a}</text>
+                    <circle cx={x.x - 16 - i * 26} cy={x.y + x.h / 2} r="11" fill="var(--au-white)" stroke="var(--au-violet-600)" strokeDasharray="3 2" />
+                    <text x={x.x - 16 - i * 26} y={x.y + x.h / 2 + 4} textAnchor="middle" fontSize="10" fontWeight="700" fill="var(--au-violet-700)">{a}</text>
                   </g>
                 ))}
               </g>
@@ -99,13 +99,13 @@ export function ProcessMap() {
         <div className="stack">
           <Card title="Legend">
             <div className="stack small">
-              <div className="row"><svg width="34" height="18"><rect x="1" y="1" width="32" height="16" rx="3" fill="#fff" stroke="var(--navy)" /></svg> Other system (input / output)</div>
-              <div className="row"><svg width="34" height="18"><rect x="1" y="1" width="32" height="16" rx="7" fill="var(--blue-100)" stroke="var(--navy)" /></svg> Step</div>
-              <div className="row"><svg width="34" height="20"><polygon points="17,1 33,10 17,19 1,10" fill="var(--orange-50)" stroke="var(--orange)" /></svg> Decision</div>
-              <div className="row"><svg width="34" height="18"><rect x="1" y="1" width="32" height="16" rx="7" fill="var(--orange-100)" stroke="var(--orange-700)" /></svg> End / closure</div>
-              <div className="row"><svg width="34" height="10"><line x1="0" y1="5" x2="34" y2="5" stroke="#c62828" strokeWidth="2.2" /></svg> Return for rework</div>
-              <div className="row"><svg width="34" height="24"><circle cx="17" cy="12" r="10" fill="#fff" stroke="var(--blue-500)" strokeDasharray="3 2" /></svg> AI agent idea (planned)</div>
-              <div className="row"><span className="badge badge-accent">12</span> Live count</div>
+              <div className="row"><svg width="34" height="18"><rect x="1" y="1" width="32" height="16" rx="3" fill="var(--au-white)" stroke="var(--au-slate-400)" /></svg> Other system (input / output)</div>
+              <div className="row"><svg width="34" height="18"><rect x="1" y="1" width="32" height="16" rx="7" fill="var(--au-primary-50)" stroke="var(--au-primary-600)" /></svg> Step</div>
+              <div className="row"><svg width="34" height="20"><polygon points="17,1 33,10 17,19 1,10" fill="var(--au-violet-50)" stroke="var(--au-violet-600)" /></svg> Decision</div>
+              <div className="row"><svg width="34" height="18"><rect x="1" y="1" width="32" height="16" rx="7" fill="var(--au-green-50)" stroke="var(--au-green-600)" /></svg> End / closure</div>
+              <div className="row"><svg width="34" height="10"><line x1="0" y1="5" x2="34" y2="5" stroke="var(--au-amber-600)" strokeWidth="2.2" /></svg> Return for rework</div>
+              <div className="row"><svg width="34" height="24"><circle cx="17" cy="12" r="10" fill="var(--au-white)" stroke="var(--au-violet-600)" strokeDasharray="3 2" /></svg> AI agent idea (planned)</div>
+              <div className="row"><span className="cnt">12</span> Live count</div>
             </div>
           </Card>
           <Card title="Stations">

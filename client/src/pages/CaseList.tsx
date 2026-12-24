@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { api, useAct, useApi } from '../api'
+import { Icon } from '../aureon/aureon-ui'
 import { KpiFilters, type KpiFilter } from '../components/KpiFilters'
 import { hasRole, useMe } from '../components/Layout'
 import { Badge, DataTable, Field, fmtDateTime, fmtDur, Loading, Modal, PriorityBadge, StatusBadge, Tabs, type Col } from '../components/ui'
@@ -9,7 +10,7 @@ const OWNER_LABEL: Record<string, string> = { FO_MAKER: 'Fraud Ops Maker', FO_CH
 export const ownerLabel = (o: string) => OWNER_LABEL[o] ?? o
 
 export const caseCols: Col<any>[] = [
-  { key: 'id', label: 'Case ID', render: (c) => <div><span className="mono" style={{ fontWeight: 600 }}>{c.id}</span>{c.type === 'WHISTLEBLOWER' && <div><Badge tone="orange">Whistleblower</Badge></div>}</div> },
+  { key: 'id', label: 'Case ID', render: (c) => <div><span className="mono" style={{ fontWeight: 600 }}>{c.id}</span>{c.type === 'WHISTLEBLOWER' && <div><Badge tone="violet">Whistleblower</Badge></div>}</div> },
   { key: 'entity', label: 'Entity' },
   { key: 'cif', label: 'CIF', render: (c) => <span className="mono">{c.cif ?? '–'}</span> },
   { key: 'customer_name', label: 'Name', render: (c) => c.customer_name ?? '–' },
@@ -19,8 +20,8 @@ export const caseCols: Col<any>[] = [
   { key: 'created_at', label: 'Created', render: (c) => fmtDateTime(c.created_at) },
   { key: 'owner', label: 'Desk', render: (c) => <span className="small">{ownerLabel(c.owner)}</span> },
   { key: 'assigned_name', label: 'Assigned to', render: (c) => c.assigned_name ? <div>{c.assigned_name}<div className="small muted">{fmtDateTime(c.assigned_at)}</div></div> : <span className="muted">In pool</span> },
-  { key: 'status', label: 'Case status', render: (c) => <div className="stack" style={{ gap: 3 }}><StatusBadge s={c.status} />{c.returned_count > 0 && <span className="small" style={{ color: 'var(--red)' }}>↺ returned {c.returned_count}×</span>}</div> },
-  { key: 'tat_ms', label: 'TAT', render: (c) => <span style={{ color: c.overdue ? 'var(--red)' : undefined }}>{fmtDur(c.tat_ms)}</span> },
+  { key: 'status', label: 'Case status', render: (c) => <div className="stack" style={{ gap: 3 }}><StatusBadge s={c.status} />{c.returned_count > 0 && <span className="small" style={{ color: 'var(--au-amber-700)', display: 'inline-flex', alignItems: 'center', gap: 4 }}><Icon name="cycle" small />Returned {c.returned_count}×</span>}</div> },
+  { key: 'tat_ms', label: 'TAT', render: (c) => <span style={{ color: c.overdue ? 'var(--au-red-600)' : undefined }}>{fmtDur(c.tat_ms)}</span> },
 ]
 
 export function CaseList({ whistleblower }: { whistleblower?: boolean }) {
@@ -42,15 +43,15 @@ export function CaseList({ whistleblower }: { whistleblower?: boolean }) {
           <h1>{whistleblower ? 'Whistleblower cases' : 'Fraud cases'}</h1>
           <p>{whistleblower ? 'FP&I creates the case and routes it to HR / Governance, who investigate and close it. Fraud Ops is skipped (Sheet 6).' : 'Maker prepares → a different Checker approves → routing rules close or send to FP&I → Investigator → Reviewer → Approver → final report.'}</p>
         </div>
-        {canCreate && <button className="btn btn-accent" onClick={() => setCreating(true)}>+ New {whistleblower ? 'whistleblower ' : ''}case</button>}
+        {canCreate && <button className="btn btn-accent" onClick={() => setCreating(true)}>New {whistleblower ? 'whistleblower ' : ''}case</button>}
       </div>
       <div className="stack">
         <div className="row between">
-          <Tabs value={view} onChange={(v) => { setView(v); setKf({}) }} tabs={[{ id: 'work', label: 'All live' }, { id: 'mine', label: 'Assigned to me' }, { id: 'pool', label: 'My pool (to pick up)' }, { id: 'history', label: 'History' }]} />
-          <input className="input" style={{ width: 300 }} placeholder="Fuzzy search: CIF, name, case, SR, EID, TL…" value={q} onChange={(e) => setQ(e.target.value)} />
+          <Tabs look="seg" label="Which cases" value={view} onChange={(v) => { setView(v); setKf({}) }} tabs={[{ id: 'work', label: 'All live' }, { id: 'mine', label: 'Assigned to me' }, { id: 'pool', label: 'My pool (to pick up)' }, { id: 'history', label: 'History' }]} />
+          <div className="fld sbx"><label className="sr" htmlFor="cl-search">Search cases</label><span className="sic"><Icon name="search" small /></span><input id="cl-search" placeholder="Fuzzy search: CIF, name, case, SR, EID, TL…" value={q} onChange={(e) => setQ(e.target.value)} /></div>
         </div>
         <KpiFilters kpis={data.data?.kpis} value={kf} onChange={setKf} />
-        <div className="card">
+        <div className="card flush">
           {data.isLoading ? <Loading /> : <DataTable cols={caseCols} rows={data.data?.rows ?? []} onRow={(c) => nav(`/cases/${c.id}`)} exportName={`cases-${view}`} rowClass={(c) => (c.overdue ? 'overdue' : '')} empty={view === 'pool' ? 'Nothing waiting in your pool.' : 'No cases match.'} />}
         </div>
       </div>
