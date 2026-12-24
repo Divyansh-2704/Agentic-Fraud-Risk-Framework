@@ -3,6 +3,7 @@ import { Link, useNavigate, useParams } from 'react-router-dom'
 import { ALERT_SUBCLASS, PRECAUTION_CATALOGUE, PREVENTION_DECISIONS } from '../../../shared/src/index'
 import { api, useAct, useApi } from '../api'
 import { AiVerdictCard, AiVerdictRail, type AiFill } from '../components/AiVerdict'
+import { Icon } from '../aureon/aureon-ui'
 import { EvidenceUpload } from '../components/Evidence'
 import { hasRole, useMe, useStored } from '../components/Layout'
 import { SectionNav } from '../components/SectionNav'
@@ -26,19 +27,31 @@ export function AlertWorkspace() {
   const canDecide = a.assigned_to === me.id && !['Closed', 'Re-scheduled', 'Referred to FP&I'].includes(a.status)
   return (
     <>
-      <div className="page-head">
-        <div>
-          <div className="crumbs"><Link to="/alerts">Alert queue</Link> / {a.id}</div>
-          <h1 className="row">{a.id} <StatusBadge s={a.status} /> <PriorityBadge p={a.priority} /> {a.category === 'Prevention' ? <PreventionChip c={a.prevention_colour} /> : <Badge tone="outline">Detection · {a.mode}</Badge>} {a.held && <Badge tone="grey">Transaction HELD</Badge>}</h1>
-          <p>{a.customer_name} · CIF <span className="mono">{a.cif}</span> · {a.alert_type} · {a.review_team} queue · {a.level} ({a.complexity})</p>
-        </div>
-        <div className="stack" style={{ alignItems: 'flex-end', gap: 4 }}>
-          <div className="small muted">TAT (re-schedule time excluded)</div>
-          <div style={{ fontSize: 20, fontWeight: 700, color: a.overdue ? 'var(--red)' : 'var(--navy)' }}>{fmtDur(a.tat_ms)} <span className="small muted">/ SLA {fmtDur(a.sla_ms)}</span></div>
-          {a.overdue && <Badge tone="red">Overdue by {fmtDur(a.overdue_ms)}</Badge>}
+      <div>
+        <div className="crumbs"><Link to="/alerts">Alert queue</Link><span>›</span><span className="mono">{a.id}</span></div>
+        <div className="mhead page-head">
+          <div style={{ minWidth: 0 }}>
+            <h1>{a.customer_name}</h1>
+            <div className="meta">
+              <span>ID: <b className="mono">{a.id}</b></span>
+              <span>Status: <StatusBadge s={a.status} /></span>
+              <span>Priority: <PriorityBadge p={a.priority} /></span>
+              {a.category === 'Prevention' ? <PreventionChip c={a.prevention_colour} /> : <Badge>Detection · {a.mode}</Badge>}
+              {a.held && <Badge tone="warn">Transaction HELD</Badge>}
+              <span>CIF: <b className="mono">{a.cif}</b></span>
+              <span>Type: <b>{a.alert_type}</b></span>
+              <span>Queue: <b>{a.review_team}</b></span>
+              <span>Level: <b>{a.level} ({a.complexity})</b></span>
+            </div>
+          </div>
+          <div className={`tat${a.overdue ? ' bad' : ''}`}>
+            <div className="small muted">TAT (re-schedule time excluded)</div>
+            <div className="v">{fmtDur(a.tat_ms)} <span className="small muted">/ SLA {fmtDur(a.sla_ms)}</span></div>
+            {a.overdue && <Badge tone="bad">Overdue by {fmtDur(a.overdue_ms)}</Badge>}
+          </div>
         </div>
       </div>
-      <div className={`ws${navCollapsed ? ' sp-collapsed' : ''}`}>
+      <div className={`wsgrid${navCollapsed ? ' sp-collapsed' : ''}`}>
         <SectionNav label="Alert sections" active={sec} onSelect={setSec} collapsed={navCollapsed} onToggle={() => setNavCollapsed(!navCollapsed)} sections={[
           { id: 'ai', label: 'AI analysis', group: 'Assessment' }, { id: 'alert', label: 'Alert record', group: 'Assessment' },
           { id: 'customer', label: 'Customer', group: 'Customer' }, { id: 'history', label: 'Previous alerts', group: 'Customer', badge: d.history.length || undefined },
@@ -76,7 +89,7 @@ export function AlertWorkspace() {
               <DataTable rows={d.transactions} maxHeight={560} exportName={`${a.id}-transactions`} rowClass={(t) => (t.id === a.txn_ref ? 'sel' : '')} cols={[
                 { key: 'id', label: 'Transaction ID', render: (t) => <span className="mono small">{t.id}</span> }, { key: 'date', label: 'Date', render: (t) => fmtDateTime(t.date) },
                 { key: 'type', label: 'Type' }, { key: 'balance', label: 'Balance', render: (t) => fmtAed(t.balance) },
-                { key: 'amount', label: 'Amount', render: (t) => <b style={{ color: t.amount < 0 ? 'var(--navy-900)' : 'var(--ok)' }}>{t.currency} {t.amount.toLocaleString()}</b> },
+                { key: 'amount', label: 'Amount', render: (t) => <b style={{ color: t.amount < 0 ? 'var(--au-gray-900)' : 'var(--au-green-700)' }}>{t.currency} {t.amount.toLocaleString()}</b> },
                 { key: 'account', label: 'Account / IBAN', render: (t) => <span className="mono small">{t.account}</span> }, { key: 'counterparty', label: 'Counterparty' }]} />
             </Card>
           </div>
@@ -154,7 +167,7 @@ function Precautions({ d }: { d: any }) {
         <div key={cat} style={{ marginBottom: 10 }}>
           <div className="kpi-label" style={{ marginBottom: 4 }}>{cat}</div>
           {rows.map((r, i) => r.category !== cat ? null : (
-            <div key={r.id ?? `n${i}`} className="row" style={{ padding: '6px 0', borderBottom: '1px solid #eef3f8', alignItems: 'flex-start' }}>
+            <div key={r.id ?? `n${i}`} className="row" style={{ padding: '6px 0', borderBottom: '1px solid var(--au-line-soft)', alignItems: 'flex-start' }}>
               <label className="check" style={{ minWidth: 280 }}><input type="checkbox" disabled={!editable} checked={r.selected} onChange={(e) => setRows(rows.map((x, j) => (j === i ? { ...x, selected: e.target.checked } : x)))} />{r.step}{r.prefilled && <Badge tone="outline">pre-filled</Badge>}</label>
               {(PRECAUTION_CATALOGUE.find((s) => s.step === r.step)?.fields ?? []).map((f) => (
                 <input key={f} className="input" style={{ width: 170 }} placeholder={f} disabled={!editable || !r.selected} type={f === 'Date' ? 'date' : 'text'} value={r.vals?.[f] ?? ''} onChange={(e) => setRows(rows.map((x, j) => (j === i ? { ...x, vals: { ...x.vals, [f]: e.target.value } } : x)))} />
@@ -203,7 +216,7 @@ export function EvidenceList({ items, canRemove }: { items: any[]; canRemove?: (
   return (
     <>
     <table className="tbl"><thead><tr><th>Folder</th><th>Document</th><th>Source</th><th>Uploaded</th>{anyRemovable && <th aria-label="Remove" />}</tr></thead>
-      <tbody>{items.map((e) => <tr key={e.id}><td>{e.folder}</td><td>{e.path ? <a href="#" onClick={(ev) => { ev.preventDefault(); import('../api').then((m) => m.download(`/evidence/${e.id}/download`, e.name)) }}>{e.name}</a> : e.name}{e.checklist_id && <div className="small muted">Checklist {e.checklist_id}</div>}</td><td><Badge tone={e.source === 'Maktaba' ? 'orange' : e.source === 'System' ? 'solid' : 'outline'}>{e.source}</Badge></td><td className="small">{fmtDateTime(e.uploaded_at)}<div className="muted">{e.uploaded_by_name ?? e.uploaded_by}</div></td>{anyRemovable && <td className="nowrap">{canRemove!(e) && <button type="button" className="btn btn-sm btn-danger" aria-label={`Remove ${e.name}`} onClick={() => setRemoving(e)}>✕ Remove</button>}</td>}</tr>)}</tbody>
+      <tbody>{items.map((e) => <tr key={e.id}><td>{e.folder}</td><td>{e.path ? <a href="#" onClick={(ev) => { ev.preventDefault(); import('../api').then((m) => m.download(`/evidence/${e.id}/download`, e.name)) }}>{e.name}</a> : e.name}{e.checklist_id && <div className="small muted">Checklist {e.checklist_id}</div>}</td><td><Badge tone={e.source === 'Maktaba' ? 'orange' : e.source === 'System' ? 'solid' : 'outline'}>{e.source}</Badge></td><td className="small">{fmtDateTime(e.uploaded_at)}<div className="muted">{e.uploaded_by_name ?? e.uploaded_by}</div></td>{anyRemovable && <td className="nowrap">{canRemove!(e) && <button type="button" className="btn btn-sm btn-danger" aria-label={`Remove ${e.name}`} onClick={() => setRemoving(e)}><Icon name="trash" small />Remove</button>}</td>}</tr>)}</tbody>
     </table>
     {removing && (
       <Modal title="Remove this document?" onClose={close} footer={<><button className="btn" onClick={close}>Keep it</button><button className="btn btn-danger" onClick={async () => { const ok = await act(() => api(`/evidence/${removing.id}/remove`, { method: 'POST', body: { reason } }), `Removed ${removing.name}`); if (ok !== undefined) close() }}>Remove document</button></>}>
@@ -234,7 +247,7 @@ function ActionPanel({ d, meta, aiFill }: { d: any; meta: any; aiFill: AiFill | 
     if (!aiFill) return
     setDecision(aiFill.decision); setSub(aiFill.sub); setRationale(aiFill.rationale); setAiChoice(aiFill.choice)
     const el = decisionRef.current
-    if (el) { el.scrollIntoView({ behavior: 'smooth', block: 'center' }); el.classList.remove('flash'); void el.offsetWidth; el.classList.add('flash') }
+    if (el) { el.scrollIntoView({ behavior: 'smooth', block: 'center' }); el.classList.remove('flash-hl'); void el.offsetWidth; el.classList.add('flash-hl') }
   }, [aiFill?.n])
   const [also, setAlso] = useState<string[]>([])
   const [target, setTarget] = useState('')
@@ -275,7 +288,7 @@ function ActionPanel({ d, meta, aiFill }: { d: any; meta: any; aiFill: AiFill | 
         ) : (
           <>
             {a.status === 'Referred to FP&I' && <div className="alert-box warn">Waiting for FP&amp;I feedback. Raising an EDD SR and the final decision unlock once FP&amp;I responds.</div>}
-            {a.status === 'EDD raised' && <div className="alert-box info">EDD SR <b className="mono">{a.edd_sr}</b> open in CRM since {fmtDate(a.edd_raised_at)}.<button className="btn btn-sm" style={{ marginLeft: 'auto' }} onClick={() => run({ kind: 'edd_response' }, 'EDD outcome fetched from CRM')}>Fetch CRM outcome (simulated)</button></div>}
+            {a.status === 'EDD raised' && <div className="alert-box info">EDD SR <b className="mono">{a.edd_sr}</b> open in CRM since {fmtDate(a.edd_raised_at)}.<button className="btn btn-sm" style={{ display: 'flex', marginTop: 8 }} onClick={() => run({ kind: 'edd_response' }, 'EDD outcome fetched from CRM')}>Fetch CRM outcome (simulated)</button></div>}
             {!isPrev && (
               <div>
                 <div className="kpi-label" style={{ marginBottom: 6 }}>In-progress actions</div>
@@ -305,7 +318,7 @@ function ActionPanel({ d, meta, aiFill }: { d: any; meta: any; aiFill: AiFill | 
             </div>
             <div className="hr" />
             <div className="kpi-label">Pre-populated emails (FR-ALT-056)</div>
-            <div className="row">{meta?.emailTemplates?.map((t: any) => <button key={t.id} className="btn btn-sm btn-email" title={`Send: ${t.subject}`} onClick={() => act(() => api(`/alerts/${a.id}/email`, { method: 'POST', body: { template: t.id } }), `Email sent: ${t.subject}`)}>✉ {t.step}</button>)}</div>
+            <div className="row">{meta?.emailTemplates?.map((t: any) => <button key={t.id} className="btn btn-sm btn-email" title={`Send: ${t.subject}`} onClick={() => act(() => api(`/alerts/${a.id}/email`, { method: 'POST', body: { template: t.id } }), `Email sent: ${t.subject}`)}><Icon name="mail" small />{t.step}</button>)}</div>
           </>
         )}
       </div>

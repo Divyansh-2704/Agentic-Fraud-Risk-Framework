@@ -19,27 +19,27 @@ export function AgentHub() {
           <h1>Agent hub</h1>
           <p>Twelve agents mapped to every hand-off where a person reads or types a lot. All are <b>recommend or draft only</b>: a person still decides, because the BRD keeps automatic precautionary actions out of scope.</p>
         </div>
-        <Badge tone={q.data.ai.configured && q.data.ai.enabled ? 'ok' : 'orange'}>Disposition agent: {agents.find((a: any) => a.id === 'disposition')?.status}</Badge>
+        <Badge tone={q.data.ai.configured && q.data.ai.enabled ? 'ok' : 'warn'}>Disposition agent: {agents.find((a: any) => a.id === 'disposition')?.status}</Badge>
       </div>
       <div className="stack">
         <div className="alert-box info"><div><b>Guardrails for every agent:</b> {guardrails.join(' · ')}.</div></div>
         <DispositionCard />
-        <Tabs value={phase} onChange={setPhase} tabs={[{ id: 'all', label: `All (${agents.length})` }, { id: 'Quick win', label: 'Quick wins' }, { id: 'Phase 2', label: 'Phase 2' }, { id: 'Phase 3', label: 'Phase 3' }]} />
+        <Tabs look="seg" label="Phase" value={phase} onChange={setPhase} tabs={[{ id: 'all', label: `All (${agents.length})` }, { id: 'Quick win', label: 'Quick wins' }, { id: 'Phase 2', label: 'Phase 2' }, { id: 'Phase 3', label: 'Phase 3' }]} />
         <div className="grid g3">
           {list.map((a: any) => (
-            <div key={a.id} className="ai-slot" style={{ background: '#fff' }}>
+            <div key={a.id} className="ai-slot plain">
               <div className="row between">
-                <span className="badge badge-solid">#{a.n}</span>
-                <div className="row" style={{ gap: 4 }}><Badge tone="orange">{a.autonomy}</Badge><Badge tone={a.phase === 'Quick win' ? 'accent' : ''}>{a.phase}</Badge></div>
+                <span className="pill mono">#{a.n}</span>
+                <div className="row" style={{ gap: 4 }}><Badge tone="violet">{a.autonomy}</Badge><Badge tone={a.phase === 'Quick win' ? 'blue' : ''}>{a.phase}</Badge></div>
               </div>
               <h3 style={{ marginTop: 10 }}>{a.name}</h3>
               <div className="small muted">Stage: {a.stage}</div>
-              <p style={{ fontSize: 13, color: 'var(--text)' }}>{a.does}</p>
+              <p style={{ fontSize: 13, color: 'var(--au-gray-900)' }}>{a.does}</p>
               <div className="small"><b>Why:</b> {a.why}</div>
               <div className="hr" />
               <div className="kpi-label" style={{ marginBottom: 4 }}>Planned tool calls</div>
-              <div className="row" style={{ gap: 4 }}>{a.tools.map((t: string) => <code key={t} className="badge badge-outline">{t}()</code>)}</div>
-              <div className="row between" style={{ marginTop: 10 }}><span className="small muted">Status: {a.status}</span>{a.id === 'disposition' ? <Badge tone={a.status === 'live' ? 'ok' : 'orange'}>{a.status === 'live' ? 'Live' : 'Ready'}</Badge> : <button className="btn btn-sm" disabled>Enable</button>}</div>
+              <div className="row" style={{ gap: 4 }}>{a.tools.map((t: string) => <code key={t} className="badge">{t}()</code>)}</div>
+              <div className="row between" style={{ marginTop: 10 }}><span className="small muted">Status: {a.status}</span>{a.id === 'disposition' ? <Badge tone={a.status === 'live' ? 'ok' : 'blue'}>{a.status === 'live' ? 'Live' : 'Ready'}</Badge> : <button className="btn btn-sm" disabled>Enable</button>}</div>
             </div>
           ))}
         </div>
@@ -89,9 +89,9 @@ function DispositionCard() {
       </ol>
       {st.data && (
         <div className="row" style={{ gap: 6 }}>
-          <Badge tone={st.data.state.configured ? 'ok' : 'orange'}>API key {st.data.state.configured ? 'set' : 'missing'}</Badge>
-          <Badge tone={st.data.masking.ok ? 'ok' : 'orange'}>Masking service {st.data.masking.ok ? 'running' : 'not reachable'}</Badge>
-          {Object.entries(counts).map(([k, n]) => <Badge key={k} tone={k === 'done' ? 'solid' : k === 'queued' || k === 'running' ? '' : 'orange'}>{LABEL[k] ?? k}: {n}</Badge>)}
+          <Badge tone={st.data.state.configured ? 'ok' : 'warn'}>API key {st.data.state.configured ? 'set' : 'missing'}</Badge>
+          <Badge tone={st.data.masking.ok ? 'ok' : 'warn'}>Masking service {st.data.masking.ok ? 'running' : 'not reachable'}</Badge>
+          {Object.entries(counts).map(([k, n]) => <Badge key={k} tone={k === 'done' ? 'ok' : k === 'queued' || k === 'running' ? 'blue' : 'warn'}>{LABEL[k] ?? k}: {n}</Badge>)}
         </div>
       )}
     </Card>

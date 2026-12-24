@@ -20,8 +20,8 @@ function ReportTeamEmails({ cfg, setCfg, isSuper, save }: { cfg: any; setCfg: (c
     <Card title="Team email addresses for case reports" actions={isSuper && <button className="btn btn-sm btn-primary" onClick={save}>Save</button>}>
       <div className="stack" style={{ gap: 8 }}>
         <div className="small">Real email delivery: {q.data.delivery.on
-          ? <b style={{ color: 'var(--ok)' }}>on, sent from {q.data.delivery.from}</b>
-          : <b style={{ color: 'var(--orange-700)' }}>off: add SMTP_USER and SMTP_PASS (a Gmail app password) to the server's .env and restart the server</b>}</div>
+          ? <b style={{ color: 'var(--au-green-700)' }}>on, sent from {q.data.delivery.from}</b>
+          : <b style={{ color: 'var(--au-amber-700)' }}>off: add SMTP_USER and SMTP_PASS (a Gmail app password) to the server's .env and restart the server</b>}</div>
         <div className="form-grid">
           {q.data.teams.map((t) => (
             <Field key={t.id} label={t.label}>
@@ -130,8 +130,8 @@ export function ConfigPage() {
                   </div>
                   <div className="small muted">Calls go to the Anthropic API with the masked data only. If the model declines a request, the API's refusal fallback answers instead (Opus / Sonnet 5.5).</div>
                   {st && <div className="small">
-                    <div>API key: {st.state.configured ? <b style={{ color: 'var(--ok)' }}>set</b> : <b style={{ color: 'var(--orange-700)' }}>missing: add ANTHROPIC_API_KEY to the server settings</b>}</div>
-                    <div>Presidio masking service: {st.masking.ok ? <b style={{ color: 'var(--ok)' }}>running ({st.masking.spacy_model})</b> : <b style={{ color: 'var(--orange-700)' }}>not reachable: nothing is sent to the LLM until it runs</b>}</div>
+                    <div>API key: {st.state.configured ? <b style={{ color: 'var(--au-green-700)' }}>set</b> : <b style={{ color: 'var(--au-amber-700)' }}>missing: add ANTHROPIC_API_KEY to the server settings</b>}</div>
+                    <div>Presidio masking service: {st.masking.ok ? <b style={{ color: 'var(--au-green-700)' }}>running ({st.masking.spacy_model})</b> : <b style={{ color: 'var(--au-amber-700)' }}>not reachable: nothing is sent to the LLM until it runs</b>}</div>
                   </div>}
                 </div>
               )

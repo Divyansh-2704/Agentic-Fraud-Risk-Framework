@@ -20,25 +20,25 @@ export function PostClosure() {
           <h1>Post-closure tasks</h1>
           <p>Categorised from the final recommendation and allocated to task owners, who can delegate. Each task needs the reference ID and date returned by OpenPages or the FIU system.</p>
         </div>
-        <Tabs value={tab} onChange={setTab} tabs={[{ id: 'open', label: 'Open' }, { id: 'done', label: 'Completed' }]} />
+        <Tabs look="seg" label="Task status" value={tab} onChange={setTab} tabs={[{ id: 'open', label: 'Open' }, { id: 'done', label: 'Completed' }]} />
       </div>
       <div className="grid g4">
         {cols.map((type) => (
-          <div key={type} className="stack">
-            <div className="row between"><h3>{type}</h3><Badge>{rows.filter((t) => t.type === type).length}</Badge></div>
+          <div key={type} className="stack pcol">
+            <div className="row between pcol-h"><h3>{type}</h3><span className="tc">{rows.filter((t) => t.type === type).length}</span></div>
             {rows.filter((t) => t.type === type).map((t) => (
-              <button key={t.id} className="card card-pad" style={{ textAlign: 'left', cursor: 'pointer', font: 'inherit' }} onClick={() => setSel(t)}>
+              <button key={t.id} type="button" className="ptask" onClick={() => setSel(t)}>
                 <div className="row between"><span className="mono small">{t.id}</span><StatusBadge s={t.status} /></div>
                 <div style={{ fontWeight: 600, marginTop: 6 }}>{t.customer_name ?? t.case_id}</div>
                 <div className="small muted">{t.owner_team}{t.assigned_name ? ` · ${t.assigned_name}` : ''} · due {t.target_date}</div>
                 {t.ref_id && <div className="small mono" style={{ marginTop: 4 }}>{t.ref_id}</div>}
               </button>
             ))}
-            {!rows.some((t) => t.type === type) && <div className="empty small" style={{ padding: 16 }}>None</div>}
+            {!rows.some((t) => t.type === type) && <div className="cempty small">No {tab === 'open' ? 'open' : 'completed'} tasks.</div>}
           </div>
         ))}
       </div>
-      <div style={{ marginTop: 16 }}><AiAssist surface="post-closure" /></div>
+      <AiAssist surface="post-closure" />
       {sel && <TaskModal t={sel} onClose={() => setSel(null)} />}
     </>
   )

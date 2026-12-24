@@ -52,7 +52,7 @@ function ScenarioList() {
       </div>
       <div className="stack">
         <div className="row between">
-          <Tabs value={group} onChange={setGroup} tabs={[{ id: 'all', label: 'All' }, ...SCENARIO_GROUPS.map((g) => ({ id: g, label: `${g.split(' · ')[0]} · ${g.split(' · ')[1].split(/[ ,]/)[0]}` }))]} />
+          <Tabs look="seg" label="Scenario group" value={group} onChange={setGroup} tabs={[{ id: 'all', label: 'All' }, ...SCENARIO_GROUPS.map((g) => ({ id: g, label: `${g.split(' · ')[0]} · ${g.split(' · ')[1].split(/[ ,]/)[0]}` }))]} />
           <input className="input" style={{ width: 280 }} placeholder="Search scenario, record or BRD ref…" value={q} onChange={(e) => setQ(e.target.value)} />
         </div>
         {SCENARIO_GROUPS.filter((g) => list.some((s) => s.group === g)).map((g) => (
@@ -70,11 +70,11 @@ function ScenarioList() {
                     <td><div className="row" style={{ flexWrap: 'nowrap' }}><button className="btn btn-sm btn-accent" onClick={() => start(s)}>Start</button><button className="btn btn-sm btn-ghost" onClick={() => setOpen(open === s.id ? null : s.id)}>{open === s.id ? 'Hide' : 'Steps'}</button></div></td>
                   </tr>,
                   open === s.id && (
-                    <tr key={`${s.id}-steps`}><td colSpan={6}style={{ background: 'var(--blue-50)' }}>
+                    <tr key={`${s.id}-steps`}><td colSpan={6}style={{ background: 'var(--au-primary-50)' }}>
                       <div className="stack" style={{ gap: 10, padding: '6px 4px' }}>
                         <div className="small"><b>Setup:</b> {s.setup}{s.customer && <> · Customer <b>{SCENARIO_CUSTOMERS[s.customer]?.name}</b> (CIF <span className="mono">{s.customer}</span>, {SCENARIO_CUSTOMERS[s.customer]?.entity})</>}</div>
                         <div className="small"><b>Flow:</b> {s.flow}</div>
-                        <table className="tbl" style={{ background: 'var(--surface, #fff)' }}>
+                        <table className="tbl" style={{ background: 'var(--au-white)' }}>
                           <thead><tr><th style={{ width: 30 }}>#</th><th style={{ width: 150 }}>Log in as</th><th style={{ width: 170 }}>Where</th><th>Do</th><th>Expected result</th></tr></thead>
                           <tbody>{s.steps.map((x, i) => (
                             <tr key={i}><td>{i + 1}</td><td className="small"><a href="#" onClick={(e) => { e.preventDefault(); goAs(x.as, s.records[0] ? recordPath(s.records[0]) : NO_RECORD_START[s.id] ?? '/') }} title="Switch to this user">{userName(x.as)}</a></td><td className="small">{x.at}</td><td className="small">{x.do}</td><td className="small">{x.expect}</td></tr>
@@ -89,7 +89,7 @@ function ScenarioList() {
             </table></div>
           </Card>
         ))}
-        {!list.length && <div className="empty">No scenario matches.</div>}
+        {!list.length && <div className="empty sm"><b>No scenario matches</b><span>Change the search or pick another group.</span></div>}
       </div>
     </>
   )
