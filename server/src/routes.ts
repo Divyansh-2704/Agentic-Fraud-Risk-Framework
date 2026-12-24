@@ -1,6 +1,7 @@
 import cors from 'cors'
 import express, { type NextFunction, type Request, type Response } from 'express'
-import type { User } from '../../shared/src/index.js'
+import type { Section, User } from '../../shared/src/index.js'
+import { canOpen, SECTION_LABEL } from '../../shared/src/index.js'
 import { AGENTS, AGENT_GUARDRAILS, ALERT_STATUSES, CASE_STATUSES, DROPDOWNS, PRECAUTION_CATALOGUE, RISK_CATEGORIES, CHECKLIST_TEMPLATES, ALERT_SUBCLASS, PREVENTION_DECISIONS, POST_TASK_TYPES } from '../../shared/src/index.js'
 import { all, get, getConfig, initDb, loadFile, refreshCache, setConfig } from './db.js'
 import * as A from './services/alerts.js'
@@ -20,6 +21,12 @@ import { seedAll } from './seed.js'
 declare global { namespace Express { interface Request { user: User } } }
 
 type H = (req: Request, res: Response) => unknown
+/** Role check for a whole section (the same table drives the sidebar): passes if any of the sections is part of the user's role. */
+const need = (u: User, ...sections: Section[]): undefined => {
+  if (!sections.some((s) => canOpen(u, s))) throw forbidden(`${SECTION_LABEL[sections[0]]} is not part of your role.`)
+  return undefined
+}
+
 const h = (fn: H) => async (req: Request, res: Response, next: NextFunction) => {
   try {
     const out = await fn(req, res)
@@ -69,9 +76,9 @@ export function createApp() {
   }))
 
   // ---------- Config (FR-CASE-035 "X" configurable by FP&I; others super user) ----------
-  app.get('/api/config', h(() => Object.fromEntries(CONFIG_KEYS.map((k) => [k, getConfig(k, null)]))))
+  app.get('/api/config', h((req) => need(req.user, 'config') ?? Object.fromEntries(CONFIG_KEYS.map((k) => [k, getConfig(k, null)]))))
   // Report teams with their demo addresses, and whether real email delivery is set up in .env (never the password).
-  app.get('/api/config/report-teams', h(() => ({ teams: REPORT_TEAMS.map((t) => ({ id: t.id, label: t.label, demo: t.email })), delivery: mailSetup() })))
+  app.get('/api/config/report-teams', h((req) => need(req.user, 'config') ?? ({ teams: REPORT_TEAMS.map((t) => ({ id: t.id, label: t.label, demo: t.email })), delivery: mailSetup() })))
   app.put('/api/config/:key', h(async (req) => {
     const key = req.params.key
     if (!CONFIG_KEYS.includes(key)) throw notFound('Unknown config key')
@@ -94,18 +101,18 @@ export function createApp() {
   }))
 
   // ---------- Alerts ----------
-  app.get('/api/alerts', h((req) => A.listAlerts(req.user, req.query as any)))
+  app.get('/api/alerts', h((req) => need(req.user, 'alerts', 'prevention') ?? A.listAlerts(req.user, req.query as any)))
   app.post('/api/alerts/ingest', h(async (req) => { // DSP real-time API (FR-ALT-01)
     if (!hasRole(req.user, 'SUPER_USER')) throw forbidden('Only the integration user can ingest alerts.')
     return { id: await A.ingestAlert(req.body) }
   }))
-  app.post('/api/alerts/assign', h((req) => A.assignAlerts(req.user, req.body.ids ?? [], req.body.toUserId)))
+  app.post('/api/alerts/assign', h((req) => need(req.user, 'alerts') ?? A.assignAlerts(req.user, req.body.ids ?? [], req.body.toUserId)))
   // Balanced allocation: preview (apply = false) or apply the redistribution of unstarted alerts (manager / super user)
   app.post('/api/alerts/rebalance', h((req) => rebalance(req.user, req.body?.apply === true)))
   // AI disposition agent: verdict + evidence per alert (masked data only reaches the LLM)
   app.get('/api/alerts/:id/ai', h((req) => AI.getAnalysis(req.user, req.params.id)))
   app.post('/api/alerts/:id/ai/analyse', h((req) => AI.analyseNow(req.user, req.params.id)))
-  app.get('/api/ai/status', h(() => AI.queueStatus()))
+  app.get('/api/ai/status', h((req) => need(req.user, 'agents', 'config') ?? AI.queueStatus()))
   app.post('/api/ai/backfill', h((req) => AI.backfill(req.user, { includeClosed: req.body?.includeClosed === true, force: req.body?.force === true })))
   app.post('/api/ai/process', h(async (req) => { // continue the queue (e.g. on Vercel, where each request has a time limit)
     if (!hasRole(req.user, 'MANAGER', 'SUPER_USER')) throw forbidden('Only a manager or super user can run the AI queue.')
@@ -130,7 +137,7 @@ export function createApp() {
   }))
 
   // ---------- Cases ----------
-  app.get('/api/cases', h((req) => C.listCases(req.user, req.query as any)))
+  app.get('/api/cases', h((req) => need(req.user, ...(req.query.type === 'WHISTLEBLOWER' ? ['whistleblower'] as Section[] : ['cases', 'whistleblower'] as Section[])) ?? C.listCases(req.user, req.query as any)))
   app.post('/api/cases', h(async (req) => ({ id: await C.createCase(req.user, req.body) })))
   app.post('/api/integrations/crm-sr', h(async (req) => { // auto creation from a CRM service request (FR-CASE-01)
     if (!hasRole(req.user, 'SUPER_USER')) throw forbidden('Integration user only.')
@@ -193,8 +200,8 @@ export function createApp() {
     res.send(buf)
   }))
 
-  app.get('/api/post-tasks', h((req) => C.listPostTasks(req.user)))
-  app.put('/api/post-tasks/:id', h((req) => C.updatePostTask(req.user, req.params.id, req.body)))
+  app.get('/api/post-tasks', h((req) => need(req.user, 'postClosure') ?? C.listPostTasks(req.user)))
+  app.put('/api/post-tasks/:id', h((req) => need(req.user, 'postClosure') ?? C.updatePostTask(req.user, req.params.id, req.body)))
   app.get('/api/calendar', h((req) => C.calendar(req.user)))
   app.get('/api/outbox', h((req) => listOutbox(req.user)))
   // Type-ahead for the global search box: top matches across cases and alerts (live and history), Chinese wall applied.
@@ -202,7 +209,8 @@ export function createApp() {
     const q = String(req.query.q ?? '').trim()
     if (q.length < 2) return []
     const cases = [...(await C.listCases(req.user, { scope: 'live', q })).rows, ...(await C.listCases(req.user, { scope: 'history', q })).rows]
-    const alerts = [...(await A.listAlerts(req.user, { scope: 'live', q })).rows, ...(await A.listAlerts(req.user, { scope: 'history', q })).rows] as any[]
+    const withAlerts = canOpen(req.user, 'alerts') || canOpen(req.user, 'prevention') // alerts only for roles that work on them
+    const alerts = withAlerts ? [...(await A.listAlerts(req.user, { scope: 'live', q })).rows, ...(await A.listAlerts(req.user, { scope: 'history', q })).rows] as any[] : []
     const exact = (id: string) => (id.toLowerCase() === q.toLowerCase() ? 0 : id.toLowerCase().includes(q.toLowerCase()) ? 1 : 2)
     return [
       ...cases.map((c: any) => ({ kind: 'Case', id: c.id, label: `${c.id} · ${c.customer_name ?? 'No customer'}`, sub: c.status, rank: exact(c.id) })),
@@ -220,13 +228,15 @@ export function createApp() {
   app.get('/api/process-counts', h((req) => processCounts(req.user)))
 
   // ---------- AI agents (Sheet 8): registry only in v1; the agent layer plugs in here later ----------
-  app.get('/api/agents', h(async () => {
+  app.get('/api/agents', h(async (req) => {
+    need(req.user, 'agents')
     const reg = new Map((await all('SELECT id, status FROM agent_registry')).map((r) => [r.id, r.status]))
     const ai = AI.aiState()
     const statusOf = (id: string) => id === 'disposition' ? (!ai.enabled ? 'switched off' : ai.configured ? 'live' : 'ready: needs API key') : reg.get(id) ?? 'planned'
     return { guardrails: AGENT_GUARDRAILS, ai, agents: AGENTS.map((a) => ({ ...a, status: statusOf(a.id) })), runs: await all('SELECT * FROM agent_runs ORDER BY ts DESC LIMIT 50') }
   }))
   app.post('/api/agents/:id/run', h((req, res) => {
+    need(req.user, 'agents')
     if (!AGENTS.find((a) => a.id === req.params.id)) throw notFound('Unknown agent')
     res.status(501)
     return { error: 'Agent layer not enabled in this release. The tool contract is defined in /api/agents and will be wired to Claude tool use in the next phase.' }

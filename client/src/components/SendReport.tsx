@@ -101,7 +101,8 @@ function EmailBox({ value, onChange, recent, taken }: { value: string[]; onChang
   )
 }
 
-function SendReportDialog({ caseId, onClose }: { caseId: string; onClose: () => void }) {
+/** The send-report window. `closed` is set when it opens by itself right after the case was closed. */
+export function SendReportDialog({ caseId, onClose, closed }: { caseId: string; onClose: () => void; closed?: boolean }) {
   const act = useAct()
   const toast = useToast()
   const q = useApi<Draft>(`/cases/${caseId}/report-email`)
@@ -140,9 +141,10 @@ function SendReportDialog({ caseId, onClose }: { caseId: string; onClose: () => 
     onClose()
   }
   return (
-    <Modal wide title="Send report to teams" onClose={onClose} footer={<><button className="btn" onClick={onClose}>Cancel</button><button className="btn btn-accent" disabled={!ready} onClick={send}>{busy ? 'Preparing and sending…' : 'Send report'}</button></>}>
+    <Modal wide title={closed ? 'Case closed: send the final report' : 'Send report to teams'} onClose={onClose} footer={<><button className="btn" onClick={onClose}>{closed ? 'Not now' : 'Cancel'}</button><button className="btn btn-accent" disabled={!ready} onClick={send}>{busy ? 'Preparing and sending…' : 'Send report'}</button></>}>
       {q.error ? <ErrorBox error={q.error} /> : !d || !loaded ? <Loading /> : (
         <div className="stack">
+          {closed && <div className="alert-box ok small">The case is closed and the final report (English and Arabic Word files) is saved in the evidence vault. Check who it goes to, edit the list if needed, and send. If you choose "Not now", you can send it later from the Workflow panel.</div>}
           <div className={`alert-box ${d.delivery.on ? 'info' : 'warn'} small`}>
             {d.delivery.on
               ? <div>Real email: sent from <b>{d.delivery.from}</b>. Demo addresses are only recorded in the Email outbox.</div>

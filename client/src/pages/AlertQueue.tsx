@@ -3,7 +3,7 @@ import { useNavigate } from 'react-router-dom'
 import { api, useAct, useApi } from '../api'
 import { Icon } from '../aureon/aureon-ui'
 import { AiVerdictBadge, aiVerdictValue } from '../components/AiVerdict'
-import { KpiFilters, type KpiFilter } from '../components/KpiFilters'
+import { kpiFields, type KpiFilter } from '../components/KpiFilters'
 import { hasRole, useMe } from '../components/Layout'
 import { Badge, DataTable, fmtAed, fmtDateTime, fmtDur, Loading, Modal, PreventionChip, PriorityBadge, StatusBadge, Tabs, type Col } from '../components/ui'
 
@@ -34,7 +34,7 @@ export function AlertQueue() {
   const [kf, setKf] = useState<KpiFilter>({})
   const [sel, setSel] = useState<Set<string>>(new Set())
   const params = new URLSearchParams({ scope, ...(tab !== 'all' ? { tab } : {}), ...(mine ? { mine: '1' } : {}), ...(q ? { q } : {}), ...Object.fromEntries(Object.entries(kf).filter(([, v]) => v)) as any })
-  const data = useApi<any>(`/alerts?${params}`)
+  const data = useApi<any>(`/alerts?${params}`, { keepPrevious: true })
   const canWork = hasRole(me, 'FO_ANALYST', 'GOVERNANCE', 'HR')
   const canRebalance = hasRole(me, 'MANAGER', 'SUPER_USER')
   const [rebal, setRebal] = useState(false)
@@ -44,7 +44,7 @@ export function AlertQueue() {
         <div>
           <div className="crumbs">Stage A · Alert management (FAMS, BRD section 4)</div>
           <h1>Alert queue</h1>
-          <p>Alerts from DSP / SAS are ingested, enriched and triaged into department queues. Prevention alerts are always at the top.</p>
+          <p>Alerts from DSP / SAS are ingested, enriched and triaged into department queues. Prevention alerts stay at the top; the rest are newest first.</p>
         </div>
         <div className="row">
           {canRebalance && <button className="btn" onClick={() => setRebal(true)}>Rebalance workload</button>}
@@ -60,11 +60,11 @@ export function AlertQueue() {
             <Tabs look="seg" label="Live or history" value={scope} onChange={(s) => { setScope(s); setKf({}) }} tabs={[{ id: 'live', label: 'Live / ongoing' }, { id: 'history', label: 'History' }]} />
           </div>
         </div>
-        <KpiFilters kpis={data.data?.kpis} value={kf} onChange={setKf} />
         <div className="card flush">
           {data.isLoading ? <Loading /> : (
             <DataTable cols={alertCols} rows={data.data?.rows ?? []} onRow={(a) => nav(`/alerts/${a.id}`)} selectable={canWork && scope === 'live'} selected={sel} onSelect={setSel}
-              exportName={`alerts-${scope}`} rowClass={(a) => (a.overdue ? 'overdue' : '')} empty="No alerts match these filters." />
+              exportName={`alerts-${scope}`} rowClass={(a) => (a.overdue ? 'overdue' : '')} empty="No alerts match these filters."
+              quick={{ fields: kpiFields(data.data?.kpis), value: kf, onChange: setKf }} />
           )}
         </div>
       </div>

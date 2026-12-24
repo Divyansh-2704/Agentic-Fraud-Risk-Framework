@@ -1,7 +1,7 @@
 import { useQueryClient } from '@tanstack/react-query'
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react'
 import { NavLink, useLocation, useNavigate } from 'react-router-dom'
-import { ROLES, type User } from '../../../shared/src/index'
+import { canOpen, ROLES, SECTION_LABEL, type Section, type User } from '../../../shared/src/index'
 import { api, getUserId, setUserId, useApi } from '../api'
 import { Icon, Logo, type IconName } from '../aureon/aureon-ui'
 
@@ -9,7 +9,7 @@ const MeCtx = createContext<User | null>(null)
 export const useMe = () => useContext(MeCtx)!
 export const hasRole = (u: User | null, ...r: string[]) => !!u && r.some((x) => u.roles.includes(x as any))
 
-type NavItem = [to: string, label: string, icon: IconName, count?: number]
+type NavItem = [to: string, label: string, icon: IconName, count?: number, section?: Section]
 type NavGroup = { id: string; label: string; items: NavItem[] }
 
 /** useState that is remembered in this browser (localStorage). */
@@ -34,18 +34,19 @@ export function Layout({ children }: { children: ReactNode }) {
   const [collapsed, setCollapsed] = useStored<boolean>('nav.collapsed', false)
   const [folded, setFolded] = useStored<string[]>('nav.folded', [])
   const [drawer, setDrawer] = useState(false)
-  const isSuper = hasRole(me.data ?? null, 'SUPER_USER')
-  const groups: NavGroup[] = [
-    { id: 'overview', label: 'Overview', items: [['/', 'Home', 'dashboard'], ...(isSuper ? [['/scenarios', 'Test scenarios', 'flask'] as NavItem] : [])] },
-    { id: 'stageA', label: 'Stage A · Alerts (FAMS)', items: [['/alerts', 'Alert queue', 'bell', c.queue], ['/prevention', 'Prevention desk', 'shield']] },
+  // Each person sees only the sections of their role (admin: everything); empty groups disappear.
+  const may = (s?: Section) => !s || canOpen(me.data, s)
+  const groups: NavGroup[] = ([
+    { id: 'overview', label: 'Overview', items: [['/', 'Home', 'dashboard'], ['/scenarios', 'Test scenarios', 'flask', undefined, 'scenarios']] },
+    { id: 'stageA', label: 'Stage A · Alerts (FAMS)', items: [['/alerts', 'Alert queue', 'bell', c.queue, 'alerts'], ['/prevention', 'Prevention desk', 'shield', undefined, 'prevention']] },
     { id: 'stageB', label: 'Stage B · Cases (FCMS)', items: [
-      ['/cases', 'Fraud cases', 'folder', (c.maker ?? 0) + (c.checker ?? 0) + (c.investigator ?? 0) + (c.reviewer ?? 0) + (c.approver ?? 0)],
-      ['/whistleblower', 'Whistleblower', 'flag', c.whistleblower], ['/post-closure', 'Post-closure', 'clipboard-check', c.postTasks]] },
-    { id: 'insight', label: 'Insight', items: [['/dashboards', 'Reports & dashboards', 'chart'], ['/calendar', 'Calendar', 'calendar']] },
-    { id: 'ai', label: 'AI agents', items: [['/agents', 'Agent hub', 'chip']] },
-    { id: 'admin', label: 'Admin', items: [...(isSuper ? [['/admin/activity', 'Employee activity', 'activity'] as NavItem] : []), ['/outbox', 'Email outbox', 'mail'], ['/config', 'Configuration', 'sliders']] },
+      ['/cases', 'Fraud cases', 'folder', (c.maker ?? 0) + (c.checker ?? 0) + (c.investigator ?? 0) + (c.reviewer ?? 0) + (c.approver ?? 0), 'cases'],
+      ['/whistleblower', 'Whistleblower', 'flag', c.whistleblower, 'whistleblower'], ['/post-closure', 'Post-closure', 'clipboard-check', c.postTasks, 'postClosure']] },
+    { id: 'insight', label: 'Insight', items: [['/dashboards', 'Reports & dashboards', 'chart', undefined, 'dashboards'], ['/calendar', 'Calendar', 'calendar']] },
+    { id: 'ai', label: 'AI agents', items: [['/agents', 'Agent hub', 'chip', undefined, 'agents']] },
+    { id: 'admin', label: 'Admin', items: [['/admin/activity', 'Employee activity', 'activity', undefined, 'activity'], ['/outbox', 'Email outbox', 'mail'], ['/config', 'Configuration', 'sliders', undefined, 'config']] },
     { id: 'appendix', label: 'Appendix', items: [['/process', 'Process map', 'cycle'], ['/who-does-what', 'Who does what', 'people']] },
-  ]
+  ] as NavGroup[]).map((g) => ({ ...g, items: g.items.filter((i) => may(i[4])) })).filter((g) => g.items.length > 0)
   const toggleGroup = (id: string) => setFolded(folded.includes(id) ? folded.filter((g) => g !== id) : [...folded, id])
   // A new page starts at the top, and the mobile drawer closes.
   useEffect(() => { setDrawer(false); window.scrollTo(0, 0) }, [loc.pathname])
@@ -113,6 +114,20 @@ export function Layout({ children }: { children: ReactNode }) {
         </div>
       </div>
     </MeCtx.Provider>
+  )
+}
+
+/** Shows the page only when the section is part of the user's role; otherwise a short note (the server refuses the data too). */
+export function Gate({ section, children }: { section: Section; children: ReactNode }) {
+  const me = useMe()
+  if (canOpen(me, section)) return <>{children}</>
+  return (
+    <div className="empty">
+      <Icon name="lock" />
+      <b>{SECTION_LABEL[section]} is not part of your role</b>
+      <span>Your menu on the left shows the sections you work in.</span>
+      <NavLink to="/" className="btn btn-sm">Go to Home</NavLink>
+    </div>
   )
 }
 

@@ -119,6 +119,10 @@ describe('full fraud lifecycle over the API', () => {
     expect(c.case.report_email_at).toBeNull() // saved, and emailed only to the teams the approver chooses (report.test.ts)
     expect(c.evidence.some((e: any) => e.folder === 'Final Report')).toBe(true)
     expect(c.postTasks.map((t: any) => t.type).sort()).toEqual(['Central Bank STR', 'Non-Generic Issue', 'Op Risk Event'])
+    // each post-closure team's email carries the final report: English and Arabic Word files
+    const taskMails = (await ok('u-super', 'GET', '/outbox')).filter((e: any) => e.template === 'post_task' && e.related_id === caseId)
+    expect(taskMails).toHaveLength(3)
+    for (const m of taskMails) expect(m.attachments.map((a: any) => a.name)).toEqual(c.evidence.filter((e: any) => e.folder === 'Final Report').map((e: any) => e.name).sort((a: string, b: string) => (a.endsWith('English.docx') ? -1 : b.endsWith('English.docx') ? 1 : 0)))
     expect(c.audit.some((a: any) => a.to_status === 'Investigation Approved')).toBe(true)
     // frozen
     expect((await call('u-mariam', 'PUT', `/cases/${caseId}`, { data: { details: { description: 'x' } } })).status).toBeGreaterThanOrEqual(400)

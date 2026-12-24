@@ -1,12 +1,12 @@
 // FCMS: fraud case lifecycle (BRD section 5).
 import type { CaseAction, CaseStatus, User } from '../../../shared/src/index.js'
-import { CHECKLIST_TEMPLATES, FX_TO_AED, isClosedCase } from '../../../shared/src/index.js'
+import { canOpen, CHECKLIST_TEMPLATES, FX_TO_AED, isClosedCase } from '../../../shared/src/index.js'
 import { all, get, getConfig, insert, json, nextId, nowIso, run, saveFile, tx, update, type Row } from '../db.js'
 import { availableActions, claimCheck, transition, type CaseSnapshot, type Effect } from '../workflow/case.js'
 import { computeImpact, EMPTY_IMPACT, storedImpact, validateImpact } from '../workflow/financial.js'
 import { ACTION_AUDIT, lastHandover } from '../workflow/steps.js'
 import { evaluateRouting, type RoutingRule } from '../workflow/routing.js'
-import { AGE_BUCKETS, ageBucket, bad, canSeeAlert, canSeeCase, forbidden, fuzzyMatch, getUser, hasRole, isFpi, listUsers, MAILBOX, notFound, sendEmail, userName } from './common.js'
+import { AGE_BUCKETS, ageBucket, bad, canSeeAlert, canSeeCase, forbidden, fuzzyMatch, getUser, hasRole, isFpi, listUsers, MAILBOX, notFound, sendEmail, userName, type OutboxFile } from './common.js'
 import { customerIds } from './alerts.js'
 import { buildCaseReports, DOCX_MIME, REPORT_LANGS, reportFileName } from './report.js'
 import { autofillAuditLine, caseQa } from './autofill.js'
@@ -95,10 +95,11 @@ export type CaseDto = ReturnType<typeof caseDto>
 const POOL_ROLE: Record<string, string> = { FO_MAKER: 'FO_MAKER', FO_CHECKER: 'FO_CHECKER', FPI_INVESTIGATOR: 'FPI_INVESTIGATOR', FPI_REVIEWER: 'FPI_REVIEWER', FPI_APPROVER: 'FPI_APPROVER', HR_GOV: 'HR' }
 export const inMyPool = (u: User, c: Row) => !c.assigned_to && c.owner !== 'NONE' && (u.roles.includes(POOL_ROLE[c.owner] as any) || (c.owner === 'HR_GOV' && u.roles.includes('GOVERNANCE')))
 
-export interface CaseFilters { scope?: string; q?: string; status?: string; priority?: string; assigned?: string; age?: string; srType?: string; type?: string; view?: string }
+export interface CaseFilters { scope?: string; q?: string; status?: string; priority?: string; assigned?: string; age?: string; srType?: string; type?: string; view?: string; overdue?: string }
 export async function listCases(u: User, f: CaseFilters) {
   await sweepCases()
-  const rows = (await all('SELECT * FROM cases ORDER BY created_at DESC, id DESC')).filter((c) => canSeeCase(u, c))
+  // Newest first. A role sees standard cases only with the Fraud cases section, whistleblower cases only with that section.
+  const rows = (await all('SELECT * FROM cases ORDER BY created_at DESC, id DESC')).filter((c) => canSeeCase(u, c) && canOpen(u, c.type === 'WHISTLEBLOWER' ? 'whistleblower' : 'cases'))
   const scoped = rows.filter((c) => (f.scope === 'history' ? isClosedCase(c.status) : !isClosedCase(c.status)))
   let list = scoped
   if (f.view === 'mine') list = list.filter((c) => c.assigned_to === u.id)
@@ -113,6 +114,7 @@ export async function listCases(u: User, f: CaseFilters) {
   if (f.assigned === 'no') out = out.filter((c) => !c.assigned_to)
   if (f.age) out = out.filter((c) => c.age_bucket === f.age)
   if (f.srType) out = out.filter((c) => c.sr_type === f.srType)
+  if (f.overdue === '1') out = out.filter((c) => c.overdue)
   if (f.q) {
     const ids = await customerIds()
     out = out.filter((c) => fuzzyMatch(f.q!, c.id, c.cif, c.customer_name, c.typology, c.risk_l1, c.risk_l2, c.risk_title, c.status, c.assigned_name, c.sr_number, c.entity, ...(ids.get(c.cif) ?? [])))
@@ -380,9 +382,10 @@ export async function transitionCase(u: User, id: string, action: CaseAction, co
     }
     if (action === 'reopen') await run('UPDATE case_investigators SET done = 0 WHERE case_id = ?', id)
     for (const e of r.effects) if (e.type === 'email') await sendEmail({ to: e.to, cc: u.email, subject: e.subject, body: `${e.subject}.\n\nCustomer: ${c.customer_name ?? '-'} (CIF ${c.cif ?? '-'})\nRisk: ${c.risk_l1 ?? '-'} / ${c.risk_l2 ?? '-'}\nComment: ${comment}`, relatedType: 'case', relatedId: id, template: e.template })
-    if (r.effects.some((e) => e.type === 'post_tasks')) await createPostTasks(id)
   })
-  if (r.effects.some((e) => e.type === 'final_report')) await finalizeReport(u, id)
+  // The final report comes first, so the emails to the post-completion teams carry both Word files (English and Arabic).
+  const report = r.effects.some((e) => e.type === 'final_report') ? await finalizeReport(u, id) : []
+  if (r.effects.some((e) => e.type === 'post_tasks')) await createPostTasks(id, report)
   return { ok: true, status: r.to, routing: r.routing ?? null }
 }
 const actionLabel = (a: CaseAction) => ACTION_AUDIT[a]
@@ -391,19 +394,22 @@ const actionLabel = (a: CaseAction) => ACTION_AUDIT[a]
  * FR-CASE-079/080/097: final report generated and saved to the Evidence Vault, case frozen. The person who closed the case
  * then chooses the teams it is emailed to (services/caseReport.ts), so nothing is emailed here.
  */
-export async function finalizeReport(u: User, id: string) {
+export async function finalizeReport(u: User, id: string): Promise<OutboxFile[]> {
   const full = await getCaseFull(getUser('u-super') ?? u, id)
   const files = await buildCaseReports(full)
   const ts = nowIso()
+  const saved: OutboxFile[] = []
   await tx(async () => {
     for (const lang of REPORT_LANGS) { // one file per language
       const file = `${id}-final-report-${lang}-${ts.replace(/[:.]/g, '-')}.docx`
       await saveFile(file, files[lang])
       await insert('evidence', { case_id: id, folder: 'Final Report', name: reportFileName(full.case, lang), size: files[lang].length, mime: DOCX_MIME, path: file, source: 'System', uploaded_by: 'system', uploaded_at: ts })
+      saved.push({ name: reportFileName(full.case, lang), path: file, size: files[lang].length })
     }
     await update('cases', 'id', id, { report_email_at: null }) // a re-opened case gets a new report, not sent yet
     await audit(id, 'system', 'Final report generated and saved to the evidence vault', full.case.status, full.case.status, null)
   })
+  return saved
 }
 
 /** FR-CASE-087: a draft can be deleted only while it was never returned, still sits with its creator, and the creator is a Fraud Ops Maker (or a super user deletes it). */
@@ -649,7 +655,8 @@ export async function markCoDone(u: User, caseId: string, stage: string, done: b
 }
 
 // ---------- Post-completion tasks (FR-CASE-0118..0128) ----------
-export async function createPostTasks(caseId: string) {
+/** `report`: the final report files, attached to each team's email so they have the full case. */
+export async function createPostTasks(caseId: string, report: OutboxFile[] = []) {
   const c = await loadCase(caseId)
   const d = caseData(c)
   if (await get('SELECT 1 AS x FROM post_tasks WHERE case_id = ? AND status <> ?', caseId, 'Cancelled')) return
@@ -671,7 +678,7 @@ export async function createPostTasks(caseId: string) {
   const target = new Date(Date.now() + 30 * 86400_000).toISOString().slice(0, 10)
   for (const [i, t] of types.entries()) {
     await insert('post_tasks', { id: `${caseId}-PT${i + 1}`, case_id: caseId, type: t.type, owner_team: t.team, assigned_to: null, status: 'Open', ref_id: null, ref_date: null, details: JSON.stringify(t.details), created_at: nowIso(), target_date: target })
-    await sendEmail({ to: `${t.team.toLowerCase().replace(/\s+/g, '.')}@auronova.example`, subject: `Post-completion task ${t.type} for case ${caseId}`, body: `A ${t.type} task has been allocated to ${t.team} for closed case ${caseId}. Target date ${target}.`, relatedType: 'case', relatedId: caseId, template: 'post_task' })
+    await sendEmail({ to: `${t.team.toLowerCase().replace(/\s+/g, '.')}@auronova.example`, subject: `Post-completion task ${t.type} for case ${caseId}`, body: `A ${t.type} task has been allocated to ${t.team} for closed case ${caseId}. Target date ${target}.${report.length ? ' The final report is attached: one file in English and one in Arabic.' : ''}`, relatedType: 'case', relatedId: caseId, template: 'post_task', attachments: report })
   }
   if (types.length) await audit(caseId, 'system', `Post-completion tasks allocated: ${types.map((t) => t.type).join(', ')}`, c.status, c.status, null)
 }

@@ -1,38 +1,50 @@
-/** FR-LP-013: KPI section; clicking a KPI filters the table below. */
+/**
+ * FR-LP-013, simplified: the list counts behind one "Filters" button on the table bar. The panel has one drop-down per
+ * group (each option shows how many rows it would match), and every active filter shows as a removable tag.
+ */
 export type KpiSet = { assignment: Record<string, number>; status: Record<string, number>; priority: Record<string, number>; age: Record<string, number>; srType: Record<string, number>; overdue: number }
-export type KpiFilter = { assigned?: string; status?: string; priority?: string; age?: string; srType?: string }
+export type KpiFilter = { assigned?: string; status?: string; priority?: string; age?: string; srType?: string; overdue?: string }
 
-export function KpiFilters({ kpis, value, onChange }: { kpis?: KpiSet; value: KpiFilter; onChange: (v: KpiFilter) => void }) {
-  if (!kpis) return null
-  const toggle = (k: keyof KpiFilter, v: string) => onChange({ ...value, [k]: value[k] === v ? undefined : v })
-  const group = (title: string, k: keyof KpiFilter, entries: [string, number, string?][]) => (
-    <div className="fld">
-      <span className="flbl kpi-label" style={{ display: 'block', marginBottom: 6 }}>{title}</span>
-      <div className="chips" role="group" aria-label={title}>
-        {entries.map(([label, n, v]) => {
-          const on = value[k] === (v ?? label)
-          return <button key={label} type="button" aria-pressed={on} className={`chip${on ? ' on' : ''}`} onClick={() => toggle(k, v ?? label)}>{label}<small>{n}</small></button>
-        })}
-      </div>
-    </div>
-  )
-  const active = Object.values(value).some(Boolean)
+export type QuickField = { key: keyof KpiFilter; label: string; all: string; options: { value: string; label: string; n: number }[] }
+export type QuickFilters = { fields: QuickField[]; value: KpiFilter; onChange: (v: KpiFilter) => void }
+
+const opts = (rec: Record<string, number> = {}) => Object.entries(rec).map(([k, n]) => ({ value: k, label: k, n }))
+
+/** The filter drop-downs for a list, built from the counts the server returns with it. */
+export function kpiFields(kpis: KpiSet | undefined, unassigned = 'Unassigned'): QuickField[] {
+  if (!kpis) return []
+  return [
+    { key: 'status', label: 'Stage', all: 'All stages', options: opts(kpis.status) },
+    { key: 'priority', label: 'Priority', all: 'All priorities', options: opts(kpis.priority) },
+    { key: 'age', label: 'Age', all: 'Any age', options: opts(kpis.age) },
+    { key: 'assigned', label: 'Assignment', all: 'Assigned or not', options: [{ value: 'yes', label: 'Assigned', n: kpis.assignment.Assigned ?? 0 }, { value: 'no', label: unassigned, n: kpis.assignment.Unassigned ?? 0 }] },
+    { key: 'srType', label: 'SR type', all: 'All SR types', options: opts(kpis.srType) },
+    { key: 'overdue', label: 'Time limit', all: 'On time or overdue', options: [{ value: '1', label: 'Overdue only', n: kpis.overdue }] },
+  ]
+}
+
+export const activeQuick = (q?: QuickFilters) => (q ? q.fields.filter((f) => q.value[f.key]) : [])
+/** What an active filter reads as in its tag, e.g. "Priority: High". */
+export const quickTag = (f: QuickField, v?: string) => `${f.label}: ${f.options.find((o) => o.value === v)?.label ?? v}`
+
+/** The panel the "Filters" button opens. A filter whose value is not in this list any more stays selectable, so it can be cleared. */
+export function QuickPanel({ q }: { q: QuickFilters }) {
   return (
-    <section className="card kfilters" aria-label="KPI filters">
-      <div className="grid" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(230px, 1fr))', gap: 14 }}>
-        {group('Assignment', 'assigned', [['Unassigned', kpis.assignment.Unassigned, 'no'], ['Assigned', kpis.assignment.Assigned, 'yes']])}
-        {group('By priority', 'priority', Object.entries(kpis.priority) as [string, number][])}
-        {group('By age', 'age', Object.entries(kpis.age) as [string, number][])}
-        {group('By SR type', 'srType', Object.entries(kpis.srType) as [string, number][])}
-        <div style={{ gridColumn: '1 / -1' }}>{group('By stage', 'status', Object.entries(kpis.status) as [string, number][])}</div>
-      </div>
-      {(kpis.overdue > 0 || active) && (
-        <div className="row" style={{ marginTop: 12 }}>
-          {kpis.overdue > 0 && <span className="pill bad">{kpis.overdue} overdue (SLA breached)</span>}
-          <span className="spacer" />
-          {active && <button type="button" className="btn btn-sm btn-ghost" onClick={() => onChange({})}>Clear KPI filter</button>}
-        </div>
-      )}
-    </section>
+    <div className="fx-panel" role="group" aria-label="Filters">
+      {q.fields.map((f) => {
+        const cur = q.value[f.key] ?? ''
+        const missing = cur && !f.options.some((o) => o.value === cur)
+        return (
+          <div className="fld" key={f.key}>
+            <label htmlFor={`qf-${f.key}`}>{f.label}</label>
+            <select id={`qf-${f.key}`} value={cur} onChange={(e) => q.onChange({ ...q.value, [f.key]: e.target.value || undefined })}>
+              <option value="">{f.all}</option>
+              {f.options.map((o) => <option key={o.value} value={o.value}>{o.label} ({o.n})</option>)}
+              {missing && <option value={cur}>{cur} (0)</option>}
+            </select>
+          </div>
+        )
+      })}
+    </div>
   )
 }

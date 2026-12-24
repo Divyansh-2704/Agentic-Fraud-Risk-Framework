@@ -71,7 +71,7 @@ test('Test scenarios: only the System Administrator sees the page; it has no Typ
   await openAs(page, 'u-aisha', '/')
   await expect(page.getByRole('navigation', { name: 'Main' }).getByText('Test scenarios')).toHaveCount(0)
   await openAs(page, 'u-aisha', '/scenarios')
-  await expect(main(page)).toContainText('available to the System Administrator only')
+  await expect(main(page)).toContainText('Test scenarios is not part of your role')
 
   await openAs(page, 'u-super', '/scenarios')
   await expect(page.getByRole('navigation', { name: 'Main' }).getByText('Test scenarios')).toBeVisible()

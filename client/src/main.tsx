@@ -2,7 +2,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import React from 'react'
 import ReactDOM from 'react-dom/client'
 import { BrowserRouter, Route, Routes } from 'react-router-dom'
-import { Layout } from './components/Layout'
+import { Gate, Layout } from './components/Layout'
 import { ToastProvider } from './components/ui'
 import { AgentHub } from './pages/AgentHub'
 import { AlertQueue } from './pages/AlertQueue'
@@ -35,22 +35,22 @@ ReactDOM.createRoot(document.getElementById('root')!).render(
             <Routes>
               <Route path="/" element={<Home />} />
               <Route path="/process" element={<ProcessMap />} />
-              <Route path="/alerts" element={<AlertQueue />} />
+              <Route path="/alerts" element={<Gate section="alerts"><AlertQueue /></Gate>} />
               <Route path="/alerts/:id" element={<AlertWorkspace />} />
-              <Route path="/prevention" element={<PreventionDesk />} />
-              <Route path="/cases" element={<CaseList />} />
-              <Route path="/whistleblower" element={<CaseList whistleblower />} />
+              <Route path="/prevention" element={<Gate section="prevention"><PreventionDesk /></Gate>} />
+              <Route path="/cases" element={<Gate section="cases"><CaseList /></Gate>} />
+              <Route path="/whistleblower" element={<Gate section="whistleblower"><CaseList whistleblower /></Gate>} />
               <Route path="/cases/:id" element={<CaseWorkspace />} />
-              <Route path="/post-closure" element={<PostClosure />} />
-              <Route path="/dashboards" element={<Dashboards />} />
+              <Route path="/post-closure" element={<Gate section="postClosure"><PostClosure /></Gate>} />
+              <Route path="/dashboards" element={<Gate section="dashboards"><Dashboards /></Gate>} />
               <Route path="/calendar" element={<CalendarPage />} />
-              <Route path="/agents" element={<AgentHub />} />
+              <Route path="/agents" element={<Gate section="agents"><AgentHub /></Gate>} />
               <Route path="/outbox" element={<Outbox />} />
-              <Route path="/config" element={<ConfigPage />} />
+              <Route path="/config" element={<Gate section="config"><ConfigPage /></Gate>} />
               <Route path="/search" element={<SearchPage />} />
-              <Route path="/scenarios" element={<Scenarios />} />
+              <Route path="/scenarios" element={<Gate section="scenarios"><Scenarios /></Gate>} />
               <Route path="/who-does-what" element={<WhoDoesWhat />} />
-              <Route path="/admin/activity" element={<EmployeeActivity />} />
+              <Route path="/admin/activity" element={<Gate section="activity"><EmployeeActivity /></Gate>} />
               <Route path="*" element={<div className="empty"><b>Page not found</b><span>Use the sidebar to open a screen.</span></div>} />
             </Routes>
           </Layout>

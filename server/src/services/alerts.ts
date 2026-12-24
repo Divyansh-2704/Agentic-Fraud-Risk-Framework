@@ -135,7 +135,7 @@ export function alertDto(a: Row) {
 export type AlertDto = ReturnType<typeof alertDto>
 
 // ---------- Landing page list + KPIs (FR-LP-03..017) ----------
-export interface AlertFilters { tab?: string; scope?: string; q?: string; status?: string; priority?: string; assigned?: string; age?: string; srType?: string; category?: string; mine?: string; dept?: string; kpi?: string }
+export interface AlertFilters { tab?: string; scope?: string; q?: string; status?: string; priority?: string; assigned?: string; age?: string; srType?: string; category?: string; mine?: string; dept?: string; kpi?: string; overdue?: string }
 
 export async function listAlerts(u: User, f: AlertFilters) {
   await sweepAlerts()
@@ -156,12 +156,13 @@ export async function listAlerts(u: User, f: AlertFilters) {
   if (f.assigned === 'no') list = list.filter((a) => !a.assigned_to)
   if (f.age) list = list.filter((a) => a.age_bucket === f.age)
   if (f.srType) list = list.filter((a) => a.sr_type === f.srType)
+  if (f.overdue === '1') list = list.filter((a) => a.overdue)
   if (f.q) {
     const ids = await customerIds()
     list = list.filter((a) => fuzzyMatch(f.q!, a.id, a.cif, a.customer_name, a.rule_id, a.rule_name, a.alert_type, a.status, a.assigned_name, a.edd_sr, a.sr_status, a.account, a.typology, ...(ids.get(a.cif) ?? [])))
   }
-  // Prevention first (FR-ALT-047), then overdue, then score
-  list.sort((a, b) => (a.category === b.category ? 0 : a.category === 'Prevention' ? -1 : 1) || Number(b.overdue) - Number(a.overdue) || b.risk_score - a.risk_score)
+  // Prevention first (FR-ALT-047), then the newest alert on top
+  list.sort((a, b) => (a.category === b.category ? 0 : a.category === 'Prevention' ? -1 : 1) || String(b.created_at).localeCompare(String(a.created_at)) || String(b.id).localeCompare(String(a.id)))
   const count = <T extends string>(keys: T[], fn: (a: AlertDto) => string | null | undefined) => Object.fromEntries(keys.map((k) => [k, kpiBase.filter((a) => fn(a) === k).length]))
   const kpis = {
     assignment: { Assigned: kpiBase.filter((a) => a.assigned_to).length, Unassigned: kpiBase.filter((a) => !a.assigned_to).length },
