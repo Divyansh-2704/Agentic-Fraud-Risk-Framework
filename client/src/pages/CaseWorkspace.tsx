@@ -7,7 +7,7 @@ import { Icon, Tracker, type IconName } from '../aureon/aureon-ui'
 import { AiAssist } from '../components/AiAssist'
 import { hasRole, useMe, useStored } from '../components/Layout'
 import { SectionNav } from '../components/SectionNav'
-import { ReportButtons, SendReportBox } from '../components/SendReport'
+import { ReportButtons, SendReportBox, SendReportDialog } from '../components/SendReport'
 import { Badge, Card, CommentModal, ConfirmModal, ErrorBox, Field, fmtAed, fmtDateTime, fmtDur, Loading, PriorityBadge, Select, StatusBadge, useToast } from '../components/ui'
 import { ownerLabel } from './CaseList'
 import * as S from './caseSections'
@@ -145,6 +145,9 @@ const TONE: Partial<Record<CaseAction, 'primary' | 'accent' | 'danger'>> = {
   submit: 'accent', checker_approve: 'accent', inv_submit: 'accent', rev_send_approver: 'accent', app_approve: 'accent', rev_approve_close: 'primary', inv_approve_afs: 'primary', wb_route: 'accent', wb_close: 'accent', reopen: 'primary',
 }
 
+/** Actions that close the case and generate the final report. */
+const CLOSING: CaseAction[] = ['rev_approve_close', 'app_approve', 'inv_approve_afs', 'wb_close']
+
 function ActionRail({ full, dirty, save }: { full: any; dirty: boolean; save: () => Promise<unknown> }) {
   const me = useMe()
   const act = useAct()
@@ -167,10 +170,13 @@ function ActionRail({ full, dirty, save }: { full: any; dirty: boolean; save: ()
     void qc.invalidateQueries()
   }
   const v = full.validation
+  const [sendFinal, setSendFinal] = useState(false)
   const doTransition = async (action: CaseAction, comment: string) => {
     if (dirty) await save()
-    await act(() => api(`/cases/${c.id}/transition`, { method: 'POST', body: { action, comment } }), CASE_ACTION_LABELS[action])
+    const r = await act(() => api(`/cases/${c.id}/transition`, { method: 'POST', body: { action, comment } }), CASE_ACTION_LABELS[action])
     setPending(null)
+    // Closing generates the final report: open the send window straight away, with the teams pre-selected and editable.
+    if (r && CLOSING.includes(action)) setSendFinal(true)
   }
   const atMaker = c.owner === 'FO_MAKER' && !c.closed
   const atInv = c.owner === 'FPI_INVESTIGATOR' && c.assigned_to
@@ -222,10 +228,11 @@ function ActionRail({ full, dirty, save }: { full: any; dirty: boolean; save: ()
         <CommentModal title={c.disabled ? 'Enable case' : 'Disable case'} label="Reason" confirm={c.disabled ? 'Enable case' : 'Disable case'} tone="danger" onClose={() => setToggleDisable(false)}
           onConfirm={async (comment) => { await act(() => api(`/cases/${c.id}/disable`, { method: 'POST', body: { disabled: !c.disabled, comment } }), c.disabled ? 'Case enabled' : 'Case disabled'); setToggleDisable(false) }} />
       )}
+      {sendFinal && <SendReportDialog caseId={c.id} closed onClose={() => setSendFinal(false)} />}
       {pending && (
         <CommentModal title={CASE_ACTION_LABELS[pending]} confirm={CASE_ACTION_LABELS[pending]} tone={TONE[pending] ?? 'primary'} initial={full.qa?.drafts?.[pending]} onClose={() => setPending(null)} onConfirm={(cm) => doTransition(pending, cm)}>
           {pending === 'checker_approve' && full.routingPreview && <div className="alert-box info small">{full.routingPreview.explanation}</div>}
-          {['rev_approve_close', 'app_approve', 'inv_approve_afs', 'wb_close'].includes(pending) && <div className="alert-box warn small">The final report will be generated and saved in the evidence vault, and the case will be closed and frozen. You can then send the report to the teams you choose.</div>}
+          {CLOSING.includes(pending) && <div className="alert-box warn small">The final report will be generated in English and Arabic and saved in the evidence vault, and the case will be closed and frozen. The send window then opens so you can choose who receives the report.</div>}
           {pending === 'app_return' && [c.risk_l1, c.risk_l2].includes('Advance Fee Scam') && <div className="alert-box warn small">Advance Fee Scam: a return goes back to the Fraud Ops Maker (FR-CASE-075).</div>}
           {dirty && <div className="small muted">Your unsaved edits will be saved first.</div>}
         </CommentModal>

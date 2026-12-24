@@ -2,6 +2,7 @@ import { cloneElement, createContext, isValidElement, useCallback, useContext, u
 import { createPortal } from 'react-dom'
 import * as XLSX from 'xlsx'
 import { Icon, type IconName } from '../aureon/aureon-ui'
+import { activeQuick, QuickPanel, quickTag, type QuickFilters } from './KpiFilters'
 
 // ---------- Toasts ----------
 type Toast = { id: number; msg: string; err?: boolean }
@@ -162,9 +163,11 @@ export function exportXlsx(rows: Record<string, unknown>[], name: string) {
 
 // ---------- Data table: sort, per-column filter, selection, export (FR-LP-007, 015, 017) ----------
 export interface Col<T> { key: string; label: string; render?: (r: T) => ReactNode; value?: (r: T) => unknown; sortable?: boolean; filter?: boolean; width?: number }
-export function DataTable<T extends Record<string, any>>({ cols, rows, onRow, selectable, selected, onSelect, exportName, rowClass, empty = 'Nothing here.', maxHeight }: {
+export function DataTable<T extends Record<string, any>>({ cols, rows, onRow, selectable, selected, onSelect, exportName, rowClass, empty = 'Nothing here.', maxHeight, quick }: {
   cols: Col<T>[]; rows: T[]; onRow?: (r: T) => void; selectable?: boolean; selected?: Set<string>; onSelect?: (s: Set<string>) => void
   exportName?: string; rowClass?: (r: T) => string; empty?: ReactNode; maxHeight?: number
+  /** List filters (stage, priority, …): the one "Filters" button then opens them instead of the per-column text filters. */
+  quick?: QuickFilters
 }) {
   const [sort, setSort] = useState<{ key: string; dir: 1 | -1 } | null>(null)
   const [filters, setFilters] = useState<Record<string, string>>({})
@@ -182,14 +185,22 @@ export function DataTable<T extends Record<string, any>>({ cols, rows, onRow, se
     return out
   }, [rows, cols, sort, filters])
   const allOn = selectable && view.length > 0 && view.every((r) => selected?.has(r.id))
-  const used = Object.values(filters).filter(Boolean).length
+  const on = activeQuick(quick)
+  const used = quick ? on.length : Object.values(filters).filter(Boolean).length
   return (
     <div className="dt">
       <div className="dt-bar fx-row">
-        <button type="button" className={`fx-btn${showFilters ? ' on' : ''}`} aria-expanded={showFilters} onClick={() => setShowFilters((x) => !x)}><Icon name="filter" small />{showFilters ? 'Hide filters' : 'Column filters'}{used > 0 && <span className="fx-n">{used}</span>}</button>
+        <button type="button" className={`fx-btn${showFilters ? ' on' : ''}`} aria-expanded={showFilters} onClick={() => setShowFilters((x) => !x)}><Icon name="filter" small />{quick ? 'Filters' : showFilters ? 'Hide filters' : 'Column filters'}{used > 0 && <span className="fx-n">{used}</span>}<Icon name="chevron-down" small /></button>
+        {quick && on.length > 0 && (
+          <div className="fx-chips inl">
+            {on.map((f) => <span key={f.key} className="fx-chip">{quickTag(f, quick.value[f.key])}<button type="button" aria-label={`Remove filter ${f.label}`} onClick={() => quick.onChange({ ...quick.value, [f.key]: undefined })}><Icon name="close" small /></button></span>)}
+            <button type="button" className="link fx-clear" onClick={() => quick.onChange({})}>Clear all</button>
+          </div>
+        )}
         {exportName && <button type="button" className="fx-btn" onClick={() => exportXlsx(view.map((r) => Object.fromEntries(cols.map((c) => [c.label, val(c, r) as any]))), exportName)}><Icon name="download" small />Export to Excel</button>}
         <span className="fx-count">{view.length} of {rows.length} row{rows.length === 1 ? '' : 's'}</span>
       </div>
+      {quick && showFilters && <div className="dt-quick"><QuickPanel q={quick} /></div>}
       <div className="scrollx" style={maxHeight ? { maxHeight, overflowY: 'auto' } : undefined}>
         <table className="tbl reg2">
           <thead style={maxHeight ? { position: 'sticky', top: 0, zIndex: 1 } : undefined}>
@@ -202,7 +213,7 @@ export function DataTable<T extends Record<string, any>>({ cols, rows, onRow, se
                 </th>
               ))}
             </tr>
-            {showFilters && (
+            {showFilters && !quick && (
               <tr className="filterrow">
                 {selectable && <th />}
                 {cols.map((c) => <th key={c.key}>{c.filter !== false && <input className="input" value={filters[c.key] ?? ''} onChange={(e) => setFilters((f) => ({ ...f, [c.key]: e.target.value }))} placeholder="Filter" aria-label={`Filter ${c.label}`} />}</th>)}

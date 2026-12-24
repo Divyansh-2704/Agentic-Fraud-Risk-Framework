@@ -26,6 +26,31 @@ export interface User {
   dept: 'FRAUD_OPS' | 'GOVERNANCE' | 'HR' | 'FPI' | 'ADMIN'
 }
 
+// ---------- Who sees which section (sidebar, page guards and the server use this one table) ----------
+// Home, Calendar, Email outbox, Search and the Appendix are open to everyone. The super user (admin) sees everything.
+export type Section = 'alerts' | 'prevention' | 'cases' | 'whistleblower' | 'postClosure' | 'dashboards' | 'agents' | 'config' | 'activity' | 'scenarios'
+const FPI_ROLES: Role[] = ['FPI_INVESTIGATOR', 'FPI_REVIEWER', 'FPI_APPROVER']
+export const SECTION_ACCESS: Record<Section, Role[]> = {
+  alerts: ['FO_ANALYST', 'GOVERNANCE', 'HR', 'MANAGER'],
+  prevention: ['FO_ANALYST', 'MANAGER'],
+  cases: ['FO_MAKER', 'FO_CHECKER', ...FPI_ROLES, 'MANAGER'],
+  whistleblower: [...FPI_ROLES, 'HR', 'GOVERNANCE'],
+  postClosure: [...FPI_ROLES, 'MANAGER'],
+  dashboards: ['MANAGER', 'FPI_APPROVER'],
+  agents: ['MANAGER'],
+  config: ['FPI_REVIEWER', 'FPI_APPROVER'],
+  activity: [],
+  scenarios: [],
+}
+export const SECTION_LABEL: Record<Section, string> = {
+  alerts: 'Alert queue', prevention: 'Prevention desk', cases: 'Fraud cases', whistleblower: 'Whistleblower cases', postClosure: 'Post-closure tasks',
+  dashboards: 'Reports & dashboards', agents: 'Agent hub', config: 'Configuration', activity: 'Employee activity', scenarios: 'Test scenarios',
+}
+/** Whether this user's role(s) include the section. */
+export function canOpen(u: { roles: readonly Role[] } | null | undefined, s: Section): boolean {
+  return !!u && (u.roles.includes('SUPER_USER') || u.roles.some((r) => SECTION_ACCESS[s].includes(r)))
+}
+
 // ---------- Alerts (FAMS, BRD section 4) ----------
 export const ALERT_STATUSES = [
   'Yet to start', 'WIP', 'EDD raised', 'EDD responded', 'Re-scheduled', 'Referred to FP&I', 'Hold', 'Closed',

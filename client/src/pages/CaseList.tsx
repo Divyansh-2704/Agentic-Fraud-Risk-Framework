@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { api, useAct, useApi } from '../api'
 import { Icon } from '../aureon/aureon-ui'
-import { KpiFilters, type KpiFilter } from '../components/KpiFilters'
+import { kpiFields, type KpiFilter } from '../components/KpiFilters'
 import { hasRole, useMe } from '../components/Layout'
 import { Badge, DataTable, Field, fmtDateTime, fmtDur, Loading, Modal, PriorityBadge, StatusBadge, Tabs, type Col } from '../components/ui'
 
@@ -33,7 +33,7 @@ export function CaseList({ whistleblower }: { whistleblower?: boolean }) {
   const [creating, setCreating] = useState(false)
   const scope = view === 'history' ? 'history' : 'live'
   const params = new URLSearchParams({ scope, ...(view === 'mine' ? { view: 'mine' } : view === 'pool' ? { view: 'pool' } : {}), ...(whistleblower ? { type: 'WHISTLEBLOWER' } : {}), ...(q ? { q } : {}), ...Object.fromEntries(Object.entries(kf).filter(([, v]) => v)) as any })
-  const data = useApi<any>(`/cases?${params}`)
+  const data = useApi<any>(`/cases?${params}`, { keepPrevious: true })
   const canCreate = whistleblower ? me.roles.some((r) => r.startsWith('FPI_')) : hasRole(me, 'FO_MAKER', 'FO_ANALYST', 'FPI_INVESTIGATOR', 'FPI_REVIEWER', 'FPI_APPROVER')
   return (
     <>
@@ -50,9 +50,9 @@ export function CaseList({ whistleblower }: { whistleblower?: boolean }) {
           <Tabs look="seg" label="Which cases" value={view} onChange={(v) => { setView(v); setKf({}) }} tabs={[{ id: 'work', label: 'All live' }, { id: 'mine', label: 'Assigned to me' }, { id: 'pool', label: 'My pool (to pick up)' }, { id: 'history', label: 'History' }]} />
           <div className="fld sbx"><label className="sr" htmlFor="cl-search">Search cases</label><span className="sic"><Icon name="search" small /></span><input id="cl-search" placeholder="Fuzzy search: CIF, name, case, SR, EID, TL…" value={q} onChange={(e) => setQ(e.target.value)} /></div>
         </div>
-        <KpiFilters kpis={data.data?.kpis} value={kf} onChange={setKf} />
         <div className="card flush">
-          {data.isLoading ? <Loading /> : <DataTable cols={caseCols} rows={data.data?.rows ?? []} onRow={(c) => nav(`/cases/${c.id}`)} exportName={`cases-${view}`} rowClass={(c) => (c.overdue ? 'overdue' : '')} empty={view === 'pool' ? 'Nothing waiting in your pool.' : 'No cases match.'} />}
+          {data.isLoading ? <Loading /> : <DataTable cols={caseCols} rows={data.data?.rows ?? []} onRow={(c) => nav(`/cases/${c.id}`)} exportName={`cases-${view}`} rowClass={(c) => (c.overdue ? 'overdue' : '')} empty={view === 'pool' ? 'Nothing waiting in your pool.' : 'No cases match.'}
+            quick={{ fields: kpiFields(data.data?.kpis, 'In pool'), value: kf, onChange: setKf }} />}
         </div>
       </div>
       {creating && <NewCase whistleblower={whistleblower} onClose={() => setCreating(false)} />}

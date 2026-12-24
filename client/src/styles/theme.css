@@ -158,9 +158,6 @@ code.badge { font-family: var(--au-font-mono); font-size: 11.5px; border-radius:
 .kpi-strip { display: flex; gap: 6px; flex-wrap: wrap; }
 
 /* KPI filter chips above the queues */
-.kfilters .chip { min-height: 32px; padding: 4px 12px; font-size: 12.5px; }
-.kfilters .chip small { font-size: 11.5px; font-weight: 600; color: var(--au-slate-500); margin-left: 2px; }
-.kfilters .chip.on small { color: var(--au-primary-100); }
 
 /* ---------- Forms ---------- */
 .input, select, textarea { width: 100%; padding: 8px 12px; border: 1px solid var(--au-gray-300); border-radius: 8px; font: inherit; font-size: 14px; min-height: 40px; background: var(--au-white); color: var(--au-gray-900); }
@@ -197,6 +194,7 @@ tr.auto td:first-child { box-shadow: inset 3px 0 0 var(--au-violet-600); }
 /* ---------- Tables ---------- */
 .table-wrap { overflow-x: auto; }
 .dt-bar { padding: 12px 16px; border-bottom: 1px solid var(--au-line); }
+.dt-quick { padding: 12px 16px; border-bottom: 1px solid var(--au-line); }
 .fx-btn.on { border-color: var(--au-primary-300); color: var(--au-primary-700); background: var(--au-primary-50); }
 .fx-n { display: inline-block; min-width: 18px; line-height: 18px; text-align: center; border-radius: 999px; background: var(--au-primary-600); color: var(--au-white); font-size: 11px; }
 .card:not(.flush) > .dt { margin: 0 -20px -20px; }

@@ -100,7 +100,7 @@ test('employee activity is hidden from non-admins', async ({ page }) => {
   await openAs(page, 'u-hassan', '/')
   await expect(sidebar(page).getByRole('link', { name: 'Employee activity' })).toHaveCount(0)
   await openAs(page, 'u-hassan', '/admin/activity')
-  await expect(main(page)).toContainText('Only a super user can see employee activity.')
+  await expect(main(page)).toContainText('Employee activity is not part of your role')
 })
 
 test('employee activity: pick an employee, see records, timeline, emails, a full trail, and export', async ({ page }) => {
