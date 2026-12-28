@@ -6,15 +6,24 @@ export async function resetData(request: APIRequestContext) {
   expect(r.ok(), `reset failed: ${r.status()} ${await r.text()}`).toBeTruthy()
 }
 
-/** Open a page as one of the demo users (the user switcher stores the choice in localStorage). */
+/** Open a page as one of the demo users: signs in through the API and keeps the token in this tab (sessionStorage). */
 export async function openAs(page: Page, userId: string, path: string) {
+  const r = await page.request.post('/api/auth/login', { data: { userId, password: process.env.DEMO_PASSWORD || 'Demo@2026' } })
+  expect(r.ok(), `sign-in as ${userId} failed: ${r.status()}`).toBeTruthy()
+  const { token } = await r.json()
   await page.goto('/')
-  await page.evaluate((u) => localStorage.setItem('fcms.user', u), userId)
+  await page.evaluate((t) => sessionStorage.setItem('fcms.session', t), token)
   await page.goto(path)
   await expect(page.locator('main.content')).toBeVisible()
 }
 
-/** API call as a user (for checks that do not need the UI). */
+/** The user signed in in this tab (read from the session token). */
+export const signedInAs = (page: Page) => page.evaluate(() => {
+  const t = sessionStorage.getItem('fcms.session')
+  return t ? (JSON.parse(atob(t.split('.')[0].replace(/-/g, '+').replace(/_/g, '/'))).u as string) : null
+})
+
+/** API call as a user (for checks that do not need the UI; the test server accepts X-User, see playwright.config.ts). */
 export async function apiAs(request: APIRequestContext, userId: string, path: string) {
   const r = await request.get(`/api${path}`, { headers: { 'X-User': userId } })
   expect(r.ok(), `${path} -> ${r.status()}`).toBeTruthy()

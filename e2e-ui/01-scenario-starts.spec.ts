@@ -2,7 +2,7 @@
 // right user and opens the fixed-ID record, which is in the starting status the guide describes.
 import { expect, test } from '@playwright/test'
 import { SCENARIOS } from '../shared/src/scenarios'
-import { apiAs, expectHeaderStatus, main, openAs, resetData } from './helpers'
+import { apiAs, expectHeaderStatus, main, openAs, resetData, signedInAs } from './helpers'
 
 test.beforeAll(async ({ request }) => { await resetData(request) })
 
@@ -25,6 +25,6 @@ for (const s of SCENARIOS.filter((x) => x.records.length)) {
       const st = await apiAs(request, 'u-super', '/scenarios/status')
       expect(st[s.records[0]]).toBe(s.startStatus)
     } else await expectHeaderStatus(page, s.startStatus)
-    expect(await page.evaluate(() => localStorage.getItem('fcms.user'))).toBe(s.startAs)
+    expect(await signedInAs(page)).toBe(s.startAs)
   })
 }

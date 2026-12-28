@@ -11,6 +11,7 @@ import { autofillCase, markChecked } from './services/autofill.js'
 import * as C from './services/cases.js'
 import { getUser, hasRole, HttpError, listUsers, forbidden, bad, notFound, canSeeCase, REPORT_TEAMS, runAsActor } from './services/common.js'
 import * as ACT from './services/activity.js'
+import * as AUTH from './services/auth.js'
 import { dashboard, processCounts } from './services/dashboard.js'
 import { listOutbox, outboxAttachment, reportEmailDraft, sendCaseReport } from './services/caseReport.js'
 import { isEmail, mailSetup } from './services/mailer.js'
@@ -18,7 +19,7 @@ import { buildCaseReport, DOCX_MIME, reportFileName, reportLang } from './servic
 import { scenarioRecordIds } from '../../shared/src/scenarios.js'
 import { seedAll } from './seed.js'
 
-declare global { namespace Express { interface Request { user: User } } }
+declare global { namespace Express { interface Request { user: User; session: AUTH.Session | null } } }
 
 type H = (req: Request, res: Response) => unknown
 /** Role check for a whole section (the same table drives the sidebar): passes if any of the sections is part of the user's role. */
@@ -45,17 +46,27 @@ export function createApp() {
   app.use('/api', async (_req, _res, next) => { try { await initDb(); await refreshCache(); next() } catch (e) { next(e) } })
 
   app.get('/api/health', (_req, res) => res.json({ ok: true }))
-  app.get('/api/users', h(() => listUsers()))
+  // ---------- Sign-in (demo: one shared password; SSO is out of scope for the prototype) ----------
+  // The sign-in page lists who can sign in: name and role only.
+  app.get('/api/auth/users', h(() => listUsers().map((u) => ({ id: u.id, name: u.name, roles: u.roles }))))
+  app.post('/api/auth/login', h((req) => AUTH.signIn(req.body?.userId, req.body?.password)))
 
-  // Demo authentication: the client sends X-User (SSO is out of scope for the prototype).
+  // Every other API call needs a signed session token (Authorization: Bearer ...).
+  // Only the automated tests may name the user in an X-User header instead.
   app.use('/api', (req, _res, next) => {
-    const u = getUser(String(req.header('x-user') ?? ''))
-    if (!u) return next(new HttpError(401, 'Choose a user (X-User header).'))
+    const bearer = /^Bearer\s+(.+)$/i.exec(req.header('authorization') ?? '')?.[1]
+    const session = bearer ? AUTH.readToken(bearer) : null
+    const u = session ? getUser(session.u) : AUTH.allowUserHeader() ? getUser(String(req.header('x-user') ?? '')) : undefined
+    if (!u) return next(new HttpError(401, bearer ? 'Your session has ended. Sign in again.' : 'Sign in to continue.'))
     req.user = u
+    req.session = session
     runAsActor(u.id, () => next())
   })
 
+  app.get('/api/users', h(() => listUsers()))
   app.get('/api/me', h((req) => req.user))
+  // System Administrator: open the app as another user, and come back (the token remembers the admin).
+  app.post('/api/auth/view-as', h((req) => AUTH.viewAs(req.user, req.session, req.body?.userId)))
   app.get('/api/meta', h(() => ({
     alertStatuses: ALERT_STATUSES, caseStatuses: CASE_STATUSES, dropdowns: DROPDOWNS, precautions: PRECAUTION_CATALOGUE, riskCategories: RISK_CATEGORIES,
     checklistTemplates: CHECKLIST_TEMPLATES, alertSubclass: ALERT_SUBCLASS, preventionDecisions: PREVENTION_DECISIONS, postTaskTypes: POST_TASK_TYPES,

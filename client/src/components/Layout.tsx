@@ -1,8 +1,7 @@
-import { useQueryClient } from '@tanstack/react-query'
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react'
 import { NavLink, useLocation, useNavigate } from 'react-router-dom'
 import { canOpen, ROLES, SECTION_LABEL, type Section, type User } from '../../../shared/src/index'
-import { api, getUserId, setUserId, useApi } from '../api'
+import { api, getSession, getUserId, signOut, useApi, viewAs } from '../api'
 import { Icon, Logo, type IconName } from '../aureon/aureon-ui'
 
 const MeCtx = createContext<User | null>(null)
@@ -21,16 +20,19 @@ export function useStored<T>(key: string, initial: T): [T, (v: T) => void] {
   return [v, set]
 }
 
-/** Aureon page frame: dark sidebar with foldable groups, white top bar with search and the demo user switcher. */
+/** Aureon page frame: dark sidebar with foldable groups, white top bar with search and the user menu (sign out; admin: view as). */
 export function Layout({ children }: { children: ReactNode }) {
-  const users = useApi<User[]>('/users')
   const me = useApi<User>('/me')
+  // Only the System Administrator (also while viewing as someone) may switch user without signing in.
+  const adminId = getSession()?.by ?? (hasRole(me.data ?? null, 'SUPER_USER') ? me.data!.id : undefined)
+  const users = useApi<User[]>(adminId ? '/users' : null)
   const counts = useApi<any>(me.data ? '/process-counts' : null, { refetchInterval: 30000 })
-  const qc = useQueryClient()
   const nav = useNavigate()
   const loc = useLocation()
   const c = counts.data ?? {}
-  const switchUser = (id: string) => { setUserId(id); qc.clear(); nav('/') }
+  const switchUser = async (id: string) => {
+    try { nav('/'); await viewAs(id) } catch (e: any) { window.alert(e.message ?? 'Could not switch user.') }
+  }
   const [collapsed, setCollapsed] = useStored<boolean>('nav.collapsed', false)
   const [folded, setFolded] = useStored<string[]>('nav.folded', [])
   const [drawer, setDrawer] = useState(false)
@@ -103,7 +105,7 @@ export function Layout({ children }: { children: ReactNode }) {
               <button type="button" className="iconbtn sbtoggle" onClick={() => setCollapsed(!collapsed)} aria-expanded={!collapsed} aria-label={collapsed ? 'Expand sidebar' : 'Collapse sidebar'} title={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}><Icon name="menu" /></button>
               <div className="brandmark"><img className="bm-logo" src="/auronova-logo.png" alt="Auronova Consulting" /></div>
               <GlobalSearch />
-              <UserMenu me={me.data} users={users.data ?? []} onSwitch={switchUser} />
+              <UserMenu me={me.data} adminId={adminId} users={users.data ?? []} onSwitch={switchUser} />
             </header>
             <main className="content">
               <div className={`scr${dashboard ? ' exdash' : ''}`}>
@@ -131,8 +133,8 @@ export function Gate({ section, children }: { section: Section; children: ReactN
   )
 }
 
-/** Demo only: there is no sign-in, so the user menu offers "View as" for every demo user. */
-function UserMenu({ me, users, onSwitch }: { me?: User; users: User[]; onSwitch: (id: string) => void }) {
+/** User menu: who is signed in, and Sign out. The System Administrator also gets "View as" for every user, and a way back. */
+function UserMenu({ me, adminId, users, onSwitch }: { me?: User; adminId?: string; users: User[]; onSwitch: (id: string) => void }) {
   const [open, setOpen] = useState(false)
   const btn = useRef<HTMLButtonElement>(null)
   const panel = useRef<HTMLDivElement>(null)
@@ -144,23 +146,37 @@ function UserMenu({ me, users, onSwitch }: { me?: User; users: User[]; onSwitch:
     return () => { document.removeEventListener('mousedown', away); document.removeEventListener('keydown', esc) }
   }, [open])
   const roles = (u?: User) => u?.roles.map((r) => ROLES[r]).join(' · ') ?? ''
+  const viewing = !!adminId && !!me && me.id !== adminId
+  const admin = users.find((u) => u.id === adminId)
+  const pick = (id: string) => { setOpen(false); onSwitch(id) }
   return (
     <>
-      <button type="button" ref={btn} className="usr" aria-expanded={open} aria-haspopup="menu" aria-label="Switch user (demo)" onClick={() => setOpen((o) => !o)}>
+      <button type="button" ref={btn} className="usr" aria-expanded={open} aria-haspopup="menu" aria-label={`Signed in as ${me?.name ?? ''}. Open the user menu`} onClick={() => setOpen((o) => !o)}>
         <span className="av">{me?.name?.[0] ?? '…'}</span>
-        <span className="usrtxt"><span className="nm" style={{ display: 'block' }}>{me?.name ?? '…'}</span><span className="rl" style={{ display: 'block' }}>{roles(me)}{me ? ` · ${me.entities.join('/')}` : ''}</span></span>
+        <span className="usrtxt"><span className="nm" style={{ display: 'block' }}>{me?.name ?? '…'}{viewing ? ' (view as)' : ''}</span><span className="rl" style={{ display: 'block' }}>{roles(me)}{me ? ` · ${me.entities.join('/')}` : ''}</span></span>
         <Icon name="chevron-down" small />
       </button>
       {open && (
-        <div className="menu usrmenu" ref={panel} role="menu" aria-label="View as">
-          <div className="tb-ph">View as (demo users)</div>
-          {users.map((u) => (
-            <button key={u.id} type="button" role="menuitemradio" aria-checked={u.id === getUserId()} className={u.id === getUserId() ? 'on' : undefined} onClick={() => { setOpen(false); onSwitch(u.id) }}>
-              <span className="av">{u.name[0]}</span>
-              <span><b>{u.name}</b><small>{roles(u)}</small></span>
-              {u.id === getUserId() && <Icon name="check" small />}
+        <div className="menu usrmenu" ref={panel} role="menu" aria-label="User menu">
+          {viewing && (
+            <button type="button" role="menuitem" onClick={() => pick(adminId!)}>
+              <span className="av">{admin?.name[0] ?? 'S'}</span>
+              <span><b>Back to {admin?.name ?? 'System Administrator'}</b><small>You are viewing as {me?.name}</small></span>
             </button>
-          ))}
+          )}
+          {adminId && <>
+            <div className="tb-ph">View as (System Administrator)</div>
+            {users.filter((u) => u.id !== adminId).map((u) => (
+              <button key={u.id} type="button" role="menuitemradio" aria-checked={u.id === getUserId()} className={u.id === getUserId() ? 'on' : undefined} onClick={() => pick(u.id)}>
+                <span className="av">{u.name[0]}</span>
+                <span><b>{u.name}</b><small>{roles(u)}</small></span>
+                {u.id === getUserId() && <Icon name="check" small />}
+              </button>
+            ))}
+          </>}
+          <button type="button" role="menuitem" className="usr-out" onClick={() => { setOpen(false); signOut() }}>
+            <span className="row" style={{ gap: 10 }}><Icon name="sign-out" small />Sign out</span>
+          </button>
         </div>
       )}
     </>

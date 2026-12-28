@@ -14,6 +14,7 @@ const serverEnv: Record<string, string> = {
   PORT: API_PORT,
   DATABASE_URL: testDb,
   AI_AGENT_DISABLED: '1', // UI tests never call a real LLM
+  ALLOW_X_USER: '1', // API set-up calls name the user in an X-User header; the pages themselves sign in
   SMTP_USER: '', SMTP_PASS: '', // ...and never send real email, even when .env has mail settings
 }
 

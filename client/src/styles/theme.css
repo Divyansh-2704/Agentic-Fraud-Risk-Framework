@@ -77,6 +77,8 @@ a.nv, a.nv:hover { text-decoration: none; }
 .usrmenu button b { display: block; font-weight: 600; font-size: 13.5px; color: var(--au-gray-900); }
 .usrmenu button small { display: block; font-size: 12px; color: var(--au-slate-500); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .usrmenu button.on { background: var(--au-primary-50); }
+.usrmenu button.usr-out { display: flex; border-top: 1px solid var(--au-line); border-radius: 0 0 8px 8px; margin-top: 4px; padding-top: 10px; }
+.usrmenu:has(.usr-out:only-child) { min-width: 180px; }
 .usrmenu button.on .i { color: var(--au-primary-600); }
 .content { width: 100%; max-width: 1560px; }
 
