@@ -14,6 +14,9 @@ export function Login({ reason }: { reason?: string }) {
   const [password, setPassword] = useState('')
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
+  const [show, setShow] = useState(false)
+  // Sign In glows once both fields are filled (the page never learns anything about the real password).
+  const ready = !!userId && password.length > 0
 
   useEffect(() => {
     api<Person[]>('/auth/users').then(setPeople).catch(() => setLoadError('Cannot reach the server. Start it (npm run dev) and reload this page.'))
@@ -23,7 +26,7 @@ export function Login({ reason }: { reason?: string }) {
     e.preventDefault()
     if (!userId) return setError('Choose who you are.')
     if (!password) return setError('Type your password.')
-    setBusy(true); setError('')
+    setBusy(true); setError(''); setShow(false)
     try { await signIn(userId, password) } catch (err: any) { setError(err.message ?? 'Sign-in failed.'); setPassword('') } finally { setBusy(false) }
   }
 
@@ -48,11 +51,17 @@ export function Login({ reason }: { reason?: string }) {
             </div>
             <div className="fld">
               <label htmlFor="lg-pw">Password</label>
-              <input id="lg-pw" type="password" autoComplete="current-password" value={password} onChange={(e) => { setPassword(e.target.value); setError('') }}
-                aria-invalid={!!error} aria-describedby={error ? 'lg-err' : undefined} />
+              <div className="pw-wrap">
+                <input id="lg-pw" type={show ? 'text' : 'password'} autoComplete="current-password" value={password} onChange={(e) => { setPassword(e.target.value); setError('') }}
+                  aria-invalid={!!error} aria-describedby={error ? 'lg-err' : undefined} spellCheck={false} autoCapitalize="off" />
+                <button type="button" className="pw-eye" onClick={() => setShow((s) => !s)} aria-pressed={show}
+                  aria-label={show ? 'Hide password' : 'Show password'} title={show ? 'Hide password' : 'Show password'}>
+                  <Icon name={show ? 'eye-off' : 'eye'} small />
+                </button>
+              </div>
             </div>
             {error && <p id="lg-err" className="callout red" role="alert">{error}</p>}
-            <button type="submit" className="btn go" style={{ justifyContent: 'center', width: '100%', minHeight: 44 }} disabled={busy || !people}>
+            <button type="submit" className={`btn go${ready ? ' ready' : ''}`} style={{ justifyContent: 'center', width: '100%', minHeight: 44 }} disabled={busy || !people}>
               <span>{busy ? 'Signing in…' : 'Sign In'}</span><span className="arr"><Icon name="arrow-right" small /></span>
             </button>
             <p className="small muted" style={{ margin: 0 }}>Each tab keeps its own sign-in, so you can work as two people side by side. Sessions end after 8 hours.</p>

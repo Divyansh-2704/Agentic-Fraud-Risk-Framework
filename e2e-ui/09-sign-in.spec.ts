@@ -9,11 +9,11 @@ test('a wrong password is refused; the right one opens Home; Sign out returns to
   await page.goto('/')
   await expect(page.getByRole('heading', { name: 'Fraud Risk Framework' })).toBeVisible()
   await page.getByLabel('User').selectOption('u-mariam')
-  await page.getByLabel('Password').fill('not-the-password')
+  await page.getByLabel('Password', { exact: true }).fill('not-the-password')
   await page.getByRole('button', { name: 'Sign In' }).click()
   await expect(page.getByRole('alert')).toContainText('The user or password is not right.')
 
-  await page.getByLabel('Password').fill(PASSWORD)
+  await page.getByLabel('Password', { exact: true }).fill(PASSWORD)
   await page.getByRole('button', { name: 'Sign In' }).click()
   await expect(main(page)).toBeVisible()
   expect(await signedInAs(page)).toBe('u-mariam')

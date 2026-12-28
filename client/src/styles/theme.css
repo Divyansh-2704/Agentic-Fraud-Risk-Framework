@@ -475,3 +475,22 @@ details > summary { cursor: pointer; color: var(--au-primary-700); font-weight: 
   .cal-d { min-height: 64px; padding: 3px; }
   .cal-ev { font-size: 10px; padding: 1px 3px; }
 }
+
+/* ---------- Sign-in page ---------- */
+/* Light text on the dark right panel (the general heading rule above would make it dark). */
+.lg-right h2 { color: var(--au-white); font-size: 40px; letter-spacing: -.01em; }
+.lg-right .amber { color: var(--au-primary-200); }
+.lg-right .status { color: var(--au-gray-300); }
+.lg-right .status .i { color: var(--au-primary-300); }
+/* Password field with the show / hide (eye) button inside it. */
+.pw-wrap { position: relative; }
+.pw-wrap input { padding-right: 46px; }
+.pw-eye { position: absolute; top: 50%; right: 6px; transform: translateY(-50%); width: 34px; height: 34px; display: inline-flex; align-items: center; justify-content: center; border: 0; border-radius: 8px; background: transparent; color: var(--au-gray-500); cursor: pointer; }
+.pw-eye:hover { background: var(--au-gray-100); color: var(--au-gray-800); }
+.pw-eye:focus-visible { outline: 2px solid var(--au-primary-300); outline-offset: 1px; }
+.pw-eye[aria-pressed="true"] { color: var(--au-primary-600); }
+/* Sign In: always blue; once both fields are filled it glows, with one gentle pulse. */
+.btn.go.ready { filter: brightness(1.08); box-shadow: 0 0 0 4px rgb(var(--au-primary-rgb) / .22), 0 10px 24px -6px rgb(var(--au-primary-rgb) / .7); animation: go-ready .9s ease 1; }
+@keyframes go-ready { 0% { box-shadow: 0 0 0 0 rgb(var(--au-primary-rgb) / .5); } 70% { box-shadow: 0 0 0 10px rgb(var(--au-primary-rgb) / 0); } 100% { box-shadow: 0 0 0 4px rgb(var(--au-primary-rgb) / .22), 0 10px 24px -6px rgb(var(--au-primary-rgb) / .7); } }
+@media (prefers-reduced-motion: reduce) { .btn.go.ready { animation: none; } }
+@media (max-width: 640px) { .lg-right { padding: 32px 20px; min-height: 360px; } .lg-right h2 { font-size: 30px; } }
