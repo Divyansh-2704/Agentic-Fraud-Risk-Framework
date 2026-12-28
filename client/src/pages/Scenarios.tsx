@@ -2,7 +2,7 @@ import { useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { SCENARIO_CUSTOMERS, SCENARIO_GROUPS, SCENARIOS, TEST_USERS, type Scenario } from '../../../shared/src/scenarios'
-import { api, setUserId, useAct, useApi } from '../api'
+import { api, useAct, useApi, viewAs } from '../api'
 import { hasRole, useMe } from '../components/Layout'
 import { Badge, Card, StatusBadge, Tabs } from '../components/ui'
 
@@ -25,8 +25,9 @@ function ScenarioList() {
   const [group, setGroup] = useState('all')
   const [q, setQ] = useState('')
   const [open, setOpen] = useState<string | null>(null)
-  const start = (s: Scenario) => { setUserId(s.startAs); qc.clear(); nav(s.records[0] ? recordPath(s.records[0]) : NO_RECORD_START[s.id] ?? '/') }
-  const goAs = (user: string, path: string) => { setUserId(user); qc.clear(); nav(path) }
+  // The admin continues as the scenario's user in this tab (View as); the user menu has "Back to System Administrator".
+  const goAs = (user: string, path: string) => act(async () => { nav(path); await viewAs(user) })
+  const start = (s: Scenario) => goAs(s.startAs, s.records[0] ? recordPath(s.records[0]) : NO_RECORD_START[s.id] ?? '/')
   const needle = q.trim().toLowerCase()
   const list = SCENARIOS.filter((s) => (group === 'all' || s.group === group) && (!needle || `${s.id} ${s.title} ${s.records.join(' ')} ${s.brd}`.toLowerCase().includes(needle)))
   const statusOf = (s: Scenario) => {

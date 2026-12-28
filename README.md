@@ -103,7 +103,7 @@ The UI tests start their own API and UI on ports 4100 and 5273, so they can run 
 | X · Cross-cutting | Chinese wall, search, MI |
 
 - Each scenario has its own synthetic customer (CIF `88xxxxx`) and a fixed-ID record (`ALT-TC-A01`, `FC-TC-C04`, `WB-TC-E03`…) already placed at the start of the test.
-- **In the app (System Administrator only):** Overview > **Test scenarios** lists them with a Ready / Already run indicator. **Start** switches to the right user and opens the record; switch back to System Administrator (top right) to return to the list. **Reset demo data** re-seeds everything.
+- **In the app (System Administrator only):** Overview > **Test scenarios** lists them with a Ready / Already run indicator. **Start** continues as the right user (View as, no password needed) and opens the record; the user menu (top right) has **Back to System Administrator** to return to the list. **Reset demo data** re-seeds everything.
 - **In Excel:** `docs/Agentic-Fraud-Test-Scenarios.xlsx` has the scenario index, step-by-step instructions with Pass / Fail columns, a status flow chart per scenario, a coverage matrix, users and customers.
 - The catalogue lives in `shared/src/scenarios.ts`. The seed (`server/src/scenarios.ts`), the page, the tests (`server/test/scenarios.test.ts`) and the Excel generator (`scripts/build-test-guide.ts`) all read it.
 
@@ -111,7 +111,9 @@ To check types or build for production: `npm run typecheck` / `npm run build`.
 
 ## Demo users
 
-Use the selector in the top right to switch user. Login is a demo `X-User` header, because SSO is out of scope.
+Each user signs in on the sign-in page: choose the name, then type the demo password (**`Demo@2026`**, or `DEMO_PASSWORD` in `.env` / the Vercel settings). To switch person, use **Sign out** in the user menu (top right). The sign-in lasts for one browser tab and 8 hours, so two tabs can show two people side by side. The System Administrator can also **View as** any user from the same menu, and go back. SSO is out of scope for the prototype.
+
+The server accepts only the signed session token from sign-in. The automated tests name the user in an `X-User` header instead, which the server allows only while tests run.
 
 | User | Roles | Try |
 |---|---|---|
