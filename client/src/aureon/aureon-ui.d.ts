@@ -3,7 +3,7 @@ import type { ReactNode } from 'react'
 
 export type IconName =
   | 'dashboard' | 'tasks' | 'list' | 'people' | 'table' | 'file-plus' | 'flask' | 'upload' | 'archive' | 'code' | 'sliders'
-  | 'shield-check' | 'chart' | 'trend' | 'chip' | 'eye' | 'file' | 'folder' | 'activity' | 'check' | 'alert' | 'clock'
+  | 'shield-check' | 'chart' | 'trend' | 'chip' | 'eye' | 'eye-off' | 'file' | 'folder' | 'activity' | 'check' | 'alert' | 'clock'
   | 'shield' | 'flag' | 'history' | 'close' | 'clipboard-check' | 'rocket' | 'inbox' | 'cycle' | 'server' | 'arrow-right'
   | 'lock' | 'plus' | 'menu' | 'calendar' | 'chevron-down' | 'chevron-left' | 'chevron-right' | 'bell' | 'sign-out'
   | 'search' | 'filter' | 'columns' | 'download' | 'tray' | 'sparkle' | 'target' | 'laptop' | 'monitor' | 'phone' | 'user'
