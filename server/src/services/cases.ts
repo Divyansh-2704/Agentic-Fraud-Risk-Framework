@@ -427,7 +427,7 @@ export async function deleteDraft(u: User, id: string) {
   const reason = deleteBlockedReason(u, c)
   if (reason) throw (/Only draft|returned/.test(reason) ? bad(reason) : forbidden(reason))
   await tx(async () => {
-    for (const t of ['case_transactions', 'case_parties', 'checklist_items', 'activity_log', 'audit_trail', 'case_investigators', 'report_translations']) await run(`DELETE FROM ${t} WHERE case_id = ?`, id)
+    for (const t of ['case_transactions', 'case_parties', 'checklist_items', 'activity_log', 'audit_trail', 'case_investigators', 'report_translations', 'identity_checks']) await run(`DELETE FROM ${t} WHERE case_id = ?`, id)
     await run('UPDATE alerts SET case_id = NULL WHERE case_id = ?', id)
     await run('DELETE FROM cases WHERE id = ?', id)
   })
@@ -582,7 +582,15 @@ export async function updateLog(u: User, caseId: string, logId: number, patch: {
 
 // ---------- Evidence vault (FR-ALT-069..071, FR-CASE-023..025, 056, 057) ----------
 export async function addEvidence(u: User, target: { caseId?: string; alertId?: string }, e: { name: string; mime?: string; base64?: string; folder?: string; checklist_id?: string; maktabaRef?: string }) {
-  if (target.caseId) { const c = await loadCase(target.caseId); if (c.frozen) throw bad('Case is closed and frozen.') }
+  if (target.caseId) {
+    const c = await loadCase(target.caseId)
+    if (!canSeeCase(u, c)) throw forbidden('Chinese wall: you cannot view this case.')
+    if (c.frozen) throw bad('Case is closed and frozen.')
+  } else {
+    const a = await get('SELECT * FROM alerts WHERE id = ?', target.alertId)
+    if (!a) throw notFound('Alert not found')
+    if (!canSeeAlert(u, a)) throw forbidden('Chinese wall: you cannot view this alert.')
+  }
   if (!e.name?.trim()) throw bad('File name is required.')
   let path: string | null = null, size = 0
   await tx(async () => {

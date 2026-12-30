@@ -107,9 +107,19 @@ ALTER TABLE outbox ADD COLUMN IF NOT EXISTS attachments TEXT;
 CREATE TABLE IF NOT EXISTS email_recipients (id SERIAL PRIMARY KEY, outbox_id INTEGER, address TEXT, kind TEXT, label TEXT, status TEXT,
   error TEXT, message_id TEXT, updated_at TEXT);
 CREATE INDEX IF NOT EXISTS ix_email_recipients ON email_recipients(outbox_id);
+-- Reference photo / specimen signatures of a customer (services/identity.ts). Pending until a second person approves it.
+-- path points to evidence_files. Face and signature embeddings are never stored.
+CREATE TABLE IF NOT EXISTS customer_references (id SERIAL PRIMARY KEY, cif TEXT, kind TEXT, path TEXT, mime TEXT, status TEXT, uploaded_by TEXT, uploaded_at TEXT,
+  approved_by TEXT, approved_at TEXT, retired_by TEXT, retired_at TEXT, consent_note TEXT);
+CREATE INDEX IF NOT EXISTS ix_reference_cif ON customer_references(cif, kind);
+-- One row per check. "result" is what the model score says; "outcome" is what a person confirmed (null until then).
+CREATE TABLE IF NOT EXISTS identity_checks (id SERIAL PRIMARY KEY, case_id TEXT, cif TEXT, evidence_id INTEGER, reference_ids TEXT, kind TEXT, page INTEGER,
+  score DOUBLE PRECISION, cut_offs TEXT, result TEXT, reason TEXT, flags TEXT, models TEXT, run_by TEXT, run_at TEXT,
+  outcome TEXT, reviewer TEXT, reviewed_at TEXT, comment TEXT, in_diary INTEGER DEFAULT 0);
+CREATE INDEX IF NOT EXISTS ix_identity_case ON identity_checks(case_id);
 `
 /** Every table, children first (used by the seed reset). */
-export const TABLES = ['email_recipients', 'report_translations', 'ai_analyses', 'agent_runs', 'agent_registry', 'config', 'outbox', 'recoveries', 'post_tasks', 'case_investigators', 'audit_trail', 'evidence_files', 'evidence',
+export const TABLES = ['identity_checks', 'customer_references', 'email_recipients', 'report_translations', 'ai_analyses', 'agent_runs', 'agent_registry', 'config', 'outbox', 'recoveries', 'post_tasks', 'case_investigators', 'audit_trail', 'evidence_files', 'evidence',
   'activity_log', 'checklist_items', 'case_parties', 'case_transactions', 'cases', 'alert_events', 'alert_actions', 'alerts', 'transactions', 'customers', 'users']
 
 export type Row = Record<string, any>

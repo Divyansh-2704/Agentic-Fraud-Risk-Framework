@@ -9,12 +9,20 @@
     "server": {
       "root": "server",
       "framework": "express",
-      "bindings": [{ "type": "service", "service": "masking", "format": "url", "env": "MASKING_URL" }]
+      "bindings": [
+        { "type": "service", "service": "masking", "format": "url", "env": "MASKING_URL" },
+        { "type": "service", "service": "vision", "format": "url", "env": "VISION_URL" }
+      ]
     },
     "masking": {
       "root": "masking-service",
       "framework": "fastapi",
       "entrypoint": "main:app"
+    },
+    "vision": {
+      "root": "vision-service",
+      "runtime": "container",
+      "entrypoint": "Dockerfile"
     }
   },
   "rewrites": [

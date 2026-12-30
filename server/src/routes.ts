@@ -9,8 +9,9 @@ import * as AI from './services/ai.js'
 import { rebalance } from './services/allocation.js'
 import { autofillCase, markChecked } from './services/autofill.js'
 import * as C from './services/cases.js'
-import { getUser, hasRole, HttpError, listUsers, forbidden, bad, notFound, canSeeCase, REPORT_TEAMS, runAsActor } from './services/common.js'
+import { getUser, hasRole, HttpError, listUsers, forbidden, bad, notFound, canSeeAlert, canSeeCase, REPORT_TEAMS, runAsActor } from './services/common.js'
 import * as ACT from './services/activity.js'
+import * as ID from './services/identity.js'
 import * as AUTH from './services/auth.js'
 import { dashboard, processCounts } from './services/dashboard.js'
 import { listOutbox, outboxAttachment, reportEmailDraft, sendCaseReport } from './services/caseReport.js'
@@ -35,7 +36,7 @@ const h = (fn: H) => async (req: Request, res: Response, next: NextFunction) => 
   } catch (e) { next(e) }
 }
 
-const CONFIG_KEYS = ['routingRules', 'afsThresholdAed', 'slaMinutes', 'caseSlaDays', 'maxReschedules', 'rescheduleHours', 'historyAlerts', 'txnMonths', 'eddAlertDays', 'archiveDays', 'reminderDays', 'autoAllocate', 'scenarios', 'precautionMapping', 'checklistByCategory', 'reportableByCategory', 'holidays', 'aiAgent', 'autofill', 'reportTeamEmails']
+const CONFIG_KEYS = ['routingRules', 'afsThresholdAed', 'slaMinutes', 'caseSlaDays', 'maxReschedules', 'rescheduleHours', 'historyAlerts', 'txnMonths', 'eddAlertDays', 'archiveDays', 'reminderDays', 'autoAllocate', 'scenarios', 'precautionMapping', 'checklistByCategory', 'reportableByCategory', 'holidays', 'aiAgent', 'autofill', 'reportTeamEmails', 'identityChecks']
 
 export function createApp() {
   const app = express()
@@ -90,6 +91,7 @@ export function createApp() {
   app.get('/api/config', h((req) => need(req.user, 'config') ?? Object.fromEntries(CONFIG_KEYS.map((k) => [k, getConfig(k, null)]))))
   // Report teams with their demo addresses, and whether real email delivery is set up in .env (never the password).
   app.get('/api/config/report-teams', h((req) => need(req.user, 'config') ?? ({ teams: REPORT_TEAMS.map((t) => ({ id: t.id, label: t.label, demo: t.email })), delivery: mailSetup() })))
+  app.get('/api/config/vision-status', h((req) => need(req.user, 'config') ?? ID.visionHealth()))
   app.put('/api/config/:key', h(async (req) => {
     const key = req.params.key
     if (!CONFIG_KEYS.includes(key)) throw notFound('Unknown config key')
@@ -107,6 +109,7 @@ export function createApp() {
       }
       req.body.value = clean
     }
+    if (key === 'identityChecks') req.body.value = ID.cleanIdentityConfig(req.body.value)
     await setConfig(key, req.body.value, req.user.id)
     return { ok: true }
   }))
@@ -177,6 +180,20 @@ export function createApp() {
   app.post('/api/cases/:id/log', h((req) => C.addLog(req.user, req.params.id, req.body)))
   app.put('/api/cases/:id/log/:lid', h((req) => C.updateLog(req.user, req.params.id, Number(req.params.lid), req.body)))
   app.post('/api/cases/:id/evidence', h((req) => C.addEvidence(req.user, { caseId: req.params.id }, req.body)))
+  // Identity checks: face / signature in a case document against the customer's approved reference (services/identity.ts)
+  app.get('/api/cases/:id/identity', h((req) => ID.identityOverview(req.user, req.params.id)))
+  app.post('/api/cases/:id/identity/references', h((req) => ID.addReference(req.user, req.params.id, req.body ?? {})))
+  app.get('/api/cases/:id/identity/references/:rid/image', h(async (req, res) => {
+    const f = await ID.referenceImage(req.user, req.params.id, Number(req.params.rid))
+    res.setHeader('Cache-Control', 'no-store')
+    res.type(f.mime).send(f.data)
+  }))
+  app.post('/api/cases/:id/identity/references/:rid/approve', h((req) => ID.approveReference(req.user, req.params.id, Number(req.params.rid))))
+  app.post('/api/cases/:id/identity/references/:rid/retire', h((req) => ID.retireReference(req.user, req.params.id, Number(req.params.rid), req.body?.reason)))
+  app.post('/api/cases/:id/identity/checks', h((req) => ID.runCheck(req.user, req.params.id, req.body ?? {})))
+  app.get('/api/cases/:id/identity/checks/:kid/pictures', h((req) => ID.checkPictures(req.user, req.params.id, Number(req.params.kid))))
+  app.post('/api/cases/:id/identity/checks/:kid/review', h((req) => ID.reviewCheck(req.user, req.params.id, Number(req.params.kid), req.body ?? {})))
+  app.post('/api/cases/:id/identity/checks/:kid/diary', h((req) => ID.checkToDiary(req.user, req.params.id, Number(req.params.kid))))
   app.post('/api/cases/:id/investigators', h((req) => C.addCoInvestigator(req.user, req.params.id, req.body.userId, req.body.stage ?? 'INVESTIGATION')))
   app.post('/api/cases/:id/investigators/done', h((req) => C.markCoDone(req.user, req.params.id, req.body.stage ?? 'INVESTIGATION', req.body.done !== false)))
   app.post('/api/cases/:id/recoveries', h((req) => C.createRecovery(req.user, req.params.id, req.body)))
@@ -204,6 +221,7 @@ export function createApp() {
     const e = await get('SELECT * FROM evidence WHERE id = ?', id)
     if (!e || !e.path) throw notFound('No file stored for this evidence item.')
     if (e.case_id) { const c = await get('SELECT * FROM cases WHERE id = ?', e.case_id); if (c && !canSeeCase(req.user, c)) throw forbidden('Chinese wall.') }
+    else if (e.alert_id) { const a = await get('SELECT * FROM alerts WHERE id = ?', e.alert_id); if (a && !canSeeAlert(req.user, a)) throw forbidden('Chinese wall.') }
     const buf = await loadFile(e.path)
     if (!buf) throw notFound('File missing')
     res.setHeader('Content-Type', e.mime || 'application/octet-stream')

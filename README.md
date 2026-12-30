@@ -45,7 +45,7 @@ TEST_DATABASE_URL=postgresql://postgres:YOUR_PASSWORD@localhost:5432/fraud_detec
 cd fraud-framework
 npm install
 npm run db:setup     # creates fraud_detection + fraud_detection_test (if missing), the tables, and the demo data
-npm run dev          # API on http://localhost:4000, UI on http://localhost:5173, Presidio masking service on :5055
+npm run dev          # API on http://localhost:4000, UI on http://localhost:5173, Presidio masking service on :5055, face and signature service on :5056
 ```
 
 **3. AI agent (optional).** The AI disposition agent needs Python 3.12 for the Presidio masking service and an Anthropic API key:
@@ -69,6 +69,7 @@ Without Python, `npm run dev` still starts the app; the AI panel then says the m
 | `npm run test-guide` | Rebuilds `docs/Agentic-Fraud-Test-Scenarios.xlsx` from the scenario catalogue |
 | `npm run typecheck` / `npm run build` | Type check / production build |
 | `npm run dev:masking` | Presidio masking service only (port 5055) |
+| `npm run dev:vision` | Face and signature service only (port 5056) |
 | `npm run ai:backfill` | Analyses every open alert without an AI result (`-- --all` adds closed alerts, `-- --force` re-analyses) |
 
 `GET /api/health` reports the database server and name the API is using (no credentials) and how many users it holds.
@@ -84,8 +85,9 @@ The script checks the PostgreSQL connection, type-checks, runs both suites below
 
 | Suite | Tests | Covers |
 |---|---|---|
-| Server (Vitest, `server/test`) | 204 | 23 workflow-rule tests; 9 API end-to-end tests (alert to closed case, recovery, re-open); scenario-pack tests (every scenario's start state and outcome, plus the UAT issues-log fixes); allocation, AI agent, case auto-fill and employee-activity, evidence-removal, case-report and email-delivery tests |
-| UI (Playwright + Chromium, `e2e-ui/`) | 93 | Every scenario's **Start** button opens the right record in the right state; TC-A01 and TC-A02 end to end through the screens; one check per issue in the UAT issues log; allocation, AI panel, auto-fill, collapsible navigation, Employee activity, case reports, AI decision buttons and admin-only Test scenarios |
+| Server (Vitest, `server/test`) | 235 | 23 workflow-rule tests; 9 API end-to-end tests (alert to closed case, recovery, re-open); scenario-pack tests (every scenario's start state and outcome, plus the UAT issues-log fixes); allocation, AI agent, case auto-fill and employee-activity, evidence-removal, case-report, email-delivery and identity-check tests |
+| UI (Playwright + Chromium, `e2e-ui/`) | 100 | Every scenario's **Start** button opens the right record in the right state; TC-A01 and TC-A02 end to end through the screens; one check per issue in the UAT issues log; allocation, AI panel, auto-fill, collapsible navigation, Employee activity, case reports, AI decision buttons, admin-only Test scenarios and identity checks |
+| Face and signature service (pytest, `vision-service/tests`; run separately) | 12 | Real models: same / different person, rotated and blurred pictures, PDFs, several or no faces, bad files, size limit, token. `vision-service/.venv/Scripts/python -m pytest vision-service/tests` after installing `requirements-dev.txt` |
 
 The UI tests start their own API and UI on ports 4100 and 5273, so they can run while `npm run dev` is open.
 ## Test scenarios (UAT pack)
@@ -284,6 +286,69 @@ The agent only recommends: the analyst still decides, and maker-checker is uncha
 
 The other eleven agents are still the registry and tool contract (`GET /api/agents`); `POST /api/assistant/ask` returns 501.
 
+## Identity checks (faces and signatures)
+
+On a fraud case, **Identity checks** compares a face or signature in an uploaded picture or PDF with that customer's own approved reference. It shows both pictures side by side with **Match**, **No match** or **Unclear**. The result is a recommendation: a person confirms it, or changes it with a reason, and can add it to the diary. There is no search across customers.
+
+- **References.** Added on the case page, up to 5 signatures per customer. A second person must approve each one.
+- **Confirming.** Every step is in the audit trail. Frozen cases are read-only, and whistleblower cases have no identity checks.
+- **AI disposition agent.** It sees only confirmed outcomes on the customer's earlier cases: never pictures, scores or unconfirmed results.
+- **Service stopped.** The check says the service is not available and saves nothing. Everything else keeps working.
+
+### Start it
+
+`npm run dev` starts it on port 5056 (`npm run dev:vision` starts it alone). It uses Docker when Docker is running, otherwise a Python 3.12 virtual environment:
+
+```powershell
+winget install Docker.DockerDesktop      # option 1: Docker, then start Docker Desktop
+py -3.12 -m venv vision-service/.venv    # option 2: no Docker
+vision-service/.venv/Scripts/pip install -r vision-service/requirements.txt
+```
+
+The first start downloads the models (about 280 MB) and checks each file against a fixed SHA-256.
+
+The service (`vision-service/`) stores nothing: pictures are in memory for one request, and it has no database access. References, results and evidence stay in PostgreSQL, so the container can be deleted and rebuilt at any time.
+
+An existing database gets the new tables by itself. The demo pictures (cases `FC-TC-C03`, `C15`, `C16`, `D01`, `D04`, `E01`) come with a re-seed; to add them without wiping anything, run `npm run identity:demo`.
+
+### Models and licences
+
+| Job | Model | Licence |
+|---|---|---|
+| Find a face | OpenCV YuNet | MIT |
+| Compare faces | OpenCV SFace | Apache 2.0 |
+| Find a signature | tech4humans conditional-detr-50 signature detector | Apache 2.0 |
+| Compare signatures | SigNet (`luizgh/sigver`) | Code BSD-3, **weights non-commercial: prototype only** |
+
+Before bank use, replace SigNet with a licensed engine (`SignatureEngine` in `vision-service/engines.py`), and have legal review the face models' training data and the rules on biometric data.
+
+### How accurate it is
+
+Similarity runs from 0 to 1. The cut-offs are under **Configuration**; scores between the two are Unclear.
+
+| | Face | Signature |
+|---|---|---|
+| Match from / No match below | 0.40 / 0.25 | 0.65 / 0.45 |
+| Sample | 150 people (LFW photos), 1 reference | 86 people, cropped signatures, 3 references |
+| Different person shown as Match | 0.02% | 0.05% |
+| Same person shown as No match | 1.98% | 1.16% |
+| Same person not shown as Match (Unclear or No match) | 4.44% | 26.7% |
+
+Limits:
+
+- **Copied signatures were not measured.** The sample has no forgeries, so a good imitation may well show as Match. Never rely on a signature Match alone.
+- The signature cut-offs are provisional. Match was raised from 0.60 to 0.65 after an imitation in the demo set scored 0.603.
+- On low-resolution scans, more genuine signatures are Unclear.
+- The signature finder was right on 48 of 58 test pictures. If it finds several, the user picks one.
+- It does not detect a photo of a screen, a mask or an edited picture.
+- The demo faces are synthetic and the demo signatures are drawn with a font (`server/demo-identity/README.md`). They say nothing about accuracy.
+
+To set better signature cut-offs, ask about 6 volunteers to sign an invented name 6 times each, plus some copies made by others. Then run this in `vision-service/` and enter the result under Configuration:
+
+```powershell
+.venv/Scripts/python calibrate.py signature samples/   # samples/<person>/genuine/*.png and samples/<person>/forged/*.png
+```
+
 ## Deploy on Vercel (PostgreSQL)
 
 Vercel cannot reach the PostgreSQL on your laptop, so the hosted app uses a cloud PostgreSQL. One-time setup:
@@ -301,6 +366,7 @@ Notes:
 - To reset the hosted demo data, switch to the System Administrator and use **Scenarios > Reset demo data** (it re-seeds on Vercel, next to the database). Running `npm run seed` from a laptop against a far-away cloud database works but is slow (thousands of round trips).
 - Without `DATABASE_URL` the hosted API answers 503 with a message that says what to configure.
 - **AI agent on Vercel:** `vercel.json` deploys `masking-service/` as a third, private Python service (FastAPI + Presidio + spaCy `en_core_web_md`, ~360 MB, within Vercel's 500 MB Python limit). It has no public route; the Express service reaches it through a service binding that injects `MASKING_URL`. Add **`ANTHROPIC_API_KEY`** under Project > Settings > Environment Variables (Production + Preview) and redeploy. New alerts are analysed in the background of the request that created them (`waitUntil`); for the existing backlog, open **Agent hub > Analyse all open alerts** as the manager and keep the page open (it continues the queue every few seconds, since each Vercel request has a time limit).
+- **Identity checks on Vercel (not yet tried on a real deployment):** `vercel.json` adds `vision-service/` as a private container service, a Vercel beta. In `Settings > Environment Variables` set `VISION_SERVICE_TOKEN` to a long random value. The container listens on port 80, Vercel's default. In Docker it peaked at about 1 GB of memory, so the 2 GB Hobby limit should be enough. It stops after 5 idle minutes (30 seconds in previews), so the next check is slower. Use synthetic data only.
 
 ## Known limitations
 

@@ -1,8 +1,9 @@
 // Seeds the test-scenario pack (shared/src/scenarios.ts): one dedicated customer and one fixed-ID record per scenario,
 // each placed at the starting point of its test by replaying the real workflow services (so audit trails and emails are genuine).
+import { readFileSync } from 'node:fs'
 import type { User } from '../../shared/src/index.js'
 import { SCENARIO_CUSTOMERS } from '../../shared/src/scenarios.js'
-import { all, get, insert, nowIso, setClock, update } from './db.js'
+import { all, get, insert, nowIso, saveFile, setClock, update } from './db.js'
 import * as A from './services/alerts.js'
 import * as C from './services/cases.js'
 import { reportEmailDraft, sendCaseReport } from './services/caseReport.js'
@@ -316,9 +317,41 @@ async function seedScenarioCases() {
   setClock(null)
 }
 
+// ---------- Identity checks demo (server/demo-identity): made-up faces and drawn signatures, no real person ----------
+/** Customer -> the case that gets the documents. */
+export const IDENTITY_DEMO: Record<string, string> = { '8800303': 'FC-TC-C03', '8800315': 'FC-TC-C15', '8800316': 'FC-TC-C16', '8800401': 'FC-TC-D01', '8800404': 'FC-TC-D04', '8800501': 'FC-TC-E01' }
+/** Adds the demo pictures to their cases and returns how many cases got them. Skips a missing case and one that has them. */
+export async function seedIdentityDemo(): Promise<number> {
+  const cifs = Object.keys(IDENTITY_DEMO)
+  const pic = (cif: string, name: string) => readFileSync(new URL(`../demo-identity/${cif}-${name}.jpg`, import.meta.url))
+  try { pic(cifs[0], 'face-reference') } catch { console.warn('Identity demo pictures not found: skipped.'); return 0 }
+  let added = 0
+  const ts = iso(6 * HOUR)
+  for (const [i, cif] of cifs.entries()) {
+    if (!await get('SELECT 1 AS x FROM cases WHERE id = ?', IDENTITY_DEMO[cif]) || await get('SELECT 1 AS x FROM customer_references WHERE path = ?', `demo-${cif}-face-reference`)) continue
+    added++
+    for (const [kind, name] of [['face', 'face-reference'], ['signature', 'signature-reference-1'], ['signature', 'signature-reference-2']]) {
+      const path = `demo-${cif}-${name}`
+      await saveFile(path, pic(cif, name))
+      await insert('customer_references', { cif, kind, path, mime: 'image/jpeg', status: 'Approved', uploaded_by: 'u-aisha', uploaded_at: ts, approved_by: 'u-omar', approved_at: ts, consent_note: 'Demo reference: synthetic, not a real person.' })
+    }
+    const docs: [string, Buffer][] = [
+      ['Selfie from the customer (demo).jpg', pic(cif, 'face-same')], ['Selfie, other person (demo).jpg', pic(cifs[(i + 3) % cifs.length], 'face-same')],
+      ['Transfer form 1 (demo).jpg', pic(cif, 'form-same')], ['Transfer form 2 (demo).jpg', pic(cif, 'form-other')],
+    ]
+    for (const [n, [name, data]] of docs.entries()) {
+      const path = `demo-${cif}-evidence-${n + 1}`
+      await saveFile(path, data)
+      await insert('evidence', { case_id: IDENTITY_DEMO[cif], alert_id: null, folder: 'General', name, size: data.length, mime: 'image/jpeg', path, checklist_id: null, source: 'Upload', uploaded_by: 'u-aisha', uploaded_at: ts })
+    }
+  }
+  return added
+}
+
 export async function seedScenarios() {
   await seedScenarioCustomers()
   await seedScenarioAlerts()
   await seedScenarioCases()
   setClock(null)
+  await seedIdentityDemo()
 }

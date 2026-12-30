@@ -1,0 +1,15 @@
+# Local use only (Vercel ignores this file). Starts the face and signature service:  docker compose up --build
+# It keeps nothing: no volumes, a read-only file system, and only this PC can reach it.
+services:
+  vision:
+    build: ./vision-service
+    image: fcms-vision
+    ports: ["127.0.0.1:5056:5056"]
+    environment:
+      PORT: "5056"
+      VISION_SERVICE_TOKEN: ${VISION_SERVICE_TOKEN:-}
+    read_only: true
+    tmpfs: ["/tmp:size=64m"] # PyTorch needs a temporary folder; this one is in memory only
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 2g
