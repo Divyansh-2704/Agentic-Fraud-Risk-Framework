@@ -41,7 +41,8 @@ export async function actWithComment(page: Page, action: string | RegExp, commen
   await expect(modal).toBeVisible()
   await modal.locator('textarea').fill(comment)
   await modal.locator('.modal-foot').getByRole('button').last().click()
-  await expect(modal).toBeHidden()
+  // Closing a case opens the wide "send the final report" window straight away, so wait for the comment pop-up only.
+  await expect(page.locator('.modal:not(.wide)')).toBeHidden()
 }
 
 /** Select a case section in the left side panel. */

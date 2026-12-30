@@ -9,8 +9,9 @@
   ],
   "scripts": {
     "seed": "npm run seed -w server",
-    "dev": "npm-run-all --parallel dev:server dev:client dev:masking",
+    "dev": "npm-run-all --parallel dev:server dev:client dev:masking dev:vision",
     "dev:masking": "node scripts/masking-service.mjs",
+    "dev:vision": "node scripts/vision-service.mjs",
     "dev:server": "npm run dev -w server",
     "dev:client": "npm run dev -w client",
     "test": "npm run test -w server",
@@ -20,6 +21,7 @@
     "db:setup": "npm run db:setup -w server",
     "test:ui": "playwright test",
     "ai:backfill": "npm run ai:backfill -w server",
+    "identity:demo": "npm run identity:demo -w server",
     "test:all": "powershell -ExecutionPolicy Bypass -File scripts/run-all-tests.ps1"
   },
   "devDependencies": {

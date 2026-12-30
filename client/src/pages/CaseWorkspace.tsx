@@ -5,6 +5,7 @@ import { CASE_ACTION_LABELS, type CaseAction } from '../../../shared/src/index'
 import { api, getUserId, useAct, useApi } from '../api'
 import { Icon, Tracker, type IconName } from '../aureon/aureon-ui'
 import { AiAssist } from '../components/AiAssist'
+import { IdentitySection } from '../components/IdentityChecks'
 import { hasRole, useMe, useStored } from '../components/Layout'
 import { SectionNav } from '../components/SectionNav'
 import { ReportButtons, SendReportBox, SendReportDialog } from '../components/SendReport'
@@ -49,7 +50,7 @@ function CaseView({ full }: { full: any }) {
       { id: 'details', label: 'Fraud case details', group: 'Fraud Ops' }, { id: 'customer', label: 'Customer details', group: 'Fraud Ops' }, { id: 'source', label: 'Source details', group: 'Fraud Ops' },
       { id: 'risk', label: 'Risk classification', group: 'Fraud Ops' }, { id: 'txns', label: 'Transaction details', group: 'Fraud Ops', badge: full.transactions.length }, { id: 'finsum', label: 'Financial summary', group: 'Fraud Ops' },
       { id: 'actions', label: 'Mandatory actions', group: 'Fraud Ops', badge: full.data.precautions?.length }, { id: 'parties', label: 'Parties involved', group: 'Fraud Ops', badge: full.parties.length }, { id: 'rec', label: 'Recommendation', group: 'Fraud Ops' },
-      { id: 'evidence', label: 'Documents / evidence vault', group: 'Fraud Ops', badge: full.evidence.length },
+      { id: 'evidence', label: 'Documents / evidence vault', group: 'Fraud Ops', badge: full.evidence.length }, { id: 'identity', label: 'Identity checks', group: 'Fraud Ops' },
       ...(reachedFpi ? [
         { id: 'checklist', label: 'Checklist', group: 'Investigation', badge: `${full.checklist.filter((i: any) => i.status === 'Completed').length}/${full.checklist.length}` },
         { id: 'diary', label: 'Diary of activity log', group: 'Investigation', badge: full.activityLog.length }, { id: 'impact', label: 'Financial impact', group: 'Investigation' },
@@ -121,6 +122,7 @@ function CaseView({ full }: { full: any }) {
           {sec === 'parties' && <S.PartiesSection {...props} canEditParties={canWork} />}
           {sec === 'rec' && <S.FoRecommendationSection {...props} />}
           {sec === 'evidence' && <S.EvidenceSection {...props} canWork={canWork} />}
+          {sec === 'identity' && !wb && <IdentitySection full={full} canWork={canWork} />}
           {sec === 'checklist' && <S.ChecklistSection {...props} canWork={canWork} />}
           {sec === 'diary' && <S.DiarySection {...props} canWork={canWork} />}
           {sec === 'impact' && <S.FinancialImpactSection {...props} />}

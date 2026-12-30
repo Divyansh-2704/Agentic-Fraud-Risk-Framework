@@ -43,6 +43,13 @@ export async function api<T = any>(path: string, opts: { method?: string; body?:
   return data as T
 }
 
+/** A protected file as a temporary browser URL (release it with URL.revokeObjectURL). */
+export async function fileUrl(path: string) {
+  const res = await fetch(`/api${path}`, { headers: authHeader() })
+  if (!res.ok) throw new ApiError(res.status, 'Could not load the picture')
+  return URL.createObjectURL(await res.blob())
+}
+
 export async function download(path: string, filename: string) {
   const res = await fetch(`/api${path}`, { headers: authHeader() })
   if (!res.ok) { const d = await res.json().catch(() => ({})); throw new ApiError(res.status, d.error ?? 'Download failed') }

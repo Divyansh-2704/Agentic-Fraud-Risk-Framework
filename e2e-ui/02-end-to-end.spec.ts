@@ -60,6 +60,7 @@ test('TC-A01 alert to closed case: Confirmed Fraud, Maker, Checker, Investigator
   await openAs(page, 'u-mariam', caseUrl)
   await btn(page, /^Pick up from/).click()
   await actWithComment(page, 'Approve (final report + close)', 'Approved.')
+  await page.locator('.modal').getByRole('button', { name: 'Not now' }).click() // closing offers to send the report
   await expectHeaderStatus(page, 'Final report generated and closed')
   await expect(main(page).locator('.page-head')).toContainText('Frozen')
   await section(page, 'Post-closure activity')

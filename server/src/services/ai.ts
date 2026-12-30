@@ -13,6 +13,7 @@ import { ALERT_SUBCLASS, type User } from '../../../shared/src/index.js'
 import { all, get, getConfig, insert, json, nowIso, outsideTx, run, type Row } from '../db.js'
 import { PROMPT_VERSION, RESPONSE_SCHEMA, SYSTEM_PROMPT, userPrompt, VERDICTS, type Verdict } from './aiPrompt.js'
 import { bad, canSeeAlert, forbidden, hasRole, notFound } from './common.js'
+import { confirmedChecks } from './identity.js'
 
 export type Effort = 'low' | 'medium' | 'high' | 'xhigh' | 'max'
 export interface AiConfig { enabled: boolean; autoAnalyse: boolean; model: string; effort: Effort }
@@ -76,6 +77,8 @@ export async function buildContext(alertId: string) {
     UNION SELECT DISTINCT c.id, c.status, c.risk_l1, c.risk_l2, 0 AS suspect, 0 AS blacklist FROM case_transactions t JOIN cases c ON c.id = t.case_id WHERE t.beneficiary_account = ?`, a.beneficiary_account, a.beneficiary_account) : []
   const ruleClosed = await all("SELECT decision FROM alerts WHERE rule_id = ? AND status = 'Closed' AND decision IS NOT NULL AND id <> ?", a.rule_id, a.id)
   const confirmed = ruleClosed.filter((r) => r.decision === 'Confirmed Fraud').length
+  const cases = await all('SELECT id, type, status, risk_l1, risk_l2, typology, created_at FROM cases WHERE cif = ? ORDER BY created_at DESC LIMIT 10', a.cif)
+  const checks = await confirmedChecks(cases.map((c) => c.id))
 
   return {
     alert: {
@@ -110,7 +113,10 @@ export async function buildContext(alertId: string) {
     prior_alerts: (await all('SELECT * FROM alerts WHERE cif = ? AND id <> ? ORDER BY created_at DESC LIMIT 10', a.cif, a.id)).map((r) => ({
       alert_id: r.id, created_at: r.created_at, rule_name: r.rule_name, typology: r.typology, risk_score: r.risk_score, status: r.status, decision: r.decision, sub_class: r.sub_class, rationale: r.rationale,
     })),
-    customer_cases: (await all('SELECT id, type, status, risk_l1, risk_l2, typology, created_at FROM cases WHERE cif = ? ORDER BY created_at DESC LIMIT 10', a.cif)).map((c) => ({ case_id: c.id, type: c.type, status: c.status, risk_l1: c.risk_l1, risk_l2: c.risk_l2, typology: c.typology, created_at: c.created_at })),
+    customer_cases: cases.map((c) => ({
+      case_id: c.id, type: c.type, status: c.status, risk_l1: c.risk_l1, risk_l2: c.risk_l2, typology: c.typology, created_at: c.created_at,
+      ...(checks.has(c.id) ? { identity_checks: checks.get(c.id) } : {}), // only what a person confirmed: no pictures, no scores
+    })),
     linked_by_device: byDevice.map(linkedAlert),
     linked_by_beneficiary: { alerts: byBen.map(linkedAlert), cases: benCases.map((c) => ({ case_id: c.id, status: c.status, risk_l1: c.risk_l1, risk_l2: c.risk_l2, beneficiary_marked_suspect: !!c.suspect, beneficiary_blacklisted: !!c.blacklist })) },
     rule_performance: { rule_id: a.rule_id, closed_alerts: ruleClosed.length, confirmed_fraud: confirmed, false_positive: ruleClosed.length - confirmed, precision: ruleClosed.length ? round(confirmed / ruleClosed.length) : null },

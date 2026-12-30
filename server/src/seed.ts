@@ -6,6 +6,7 @@ import { DEFAULT_ROUTING_RULES } from './workflow/routing.js'
 import { AGENTS } from '../../shared/src/index.js'
 import * as A from './services/alerts.js'
 import { AI_DEFAULTS } from './services/ai.js'
+import { IDENTITY_DEFAULTS } from './services/identity.js'
 import * as C from './services/cases.js'
 import { getUser } from './services/common.js'
 import { allocateBacklog, eligibleAnalysts, lastRescheduler } from './services/allocation.js'
@@ -32,7 +33,7 @@ export async function resetDb() {
 export const testPackQueueAlerts = () => new Set(SCENARIOS.filter((s) => s.startStatus === 'Yet to start').flatMap((s) => s.records).filter((r) => r.startsWith('ALT-')))
 
 /** Config schema version. Older databases are upgraded on start (once; the lock stops two instances doing it twice). */
-const CONFIG_VERSION = 5
+const CONFIG_VERSION = 6
 export async function migrateConfig() {
   if (Number(getConfig('configVersion', 1)) >= CONFIG_VERSION) return
   await tx(async () => {
@@ -69,6 +70,10 @@ export async function migrateConfig() {
       // v4: mapping tables and thresholds for the rules-based case auto-fill (workflow/autofill.ts).
       if (!getConfig('autofill', null)) await setConfig('autofill', AUTOFILL_DEFAULTS)
     }
+    if (v < 6) {
+      // v6: cut-offs for the face and signature checks (services/identity.ts).
+      if (!getConfig('identityChecks', null)) await setConfig('identityChecks', IDENTITY_DEFAULTS)
+    }
     await setConfig('configVersion', CONFIG_VERSION)
   })
   await refreshCache()
@@ -89,6 +94,7 @@ export async function seedConfig() {
   await setConfig('reminderDays', 10)
   await setConfig('autoAllocate', { prevention: true, detection: true }) // balanced auto-allocation on arrival (allocation.ts)
   await setConfig('aiAgent', AI_DEFAULTS) // Disposition agent (ai.ts): model, pre-analysis on arrival
+  await setConfig('identityChecks', IDENTITY_DEFAULTS) // face / signature cut-offs (services/identity.ts)
   await setConfig('autofill', AUTOFILL_DEFAULTS) // rules-based case auto-fill (workflow/autofill.ts)
   await setConfig('holidays', ['2026-12-02', '2026-12-03', '2026-12-25', '2027-01-01'])
   await setConfig('scenarios', {

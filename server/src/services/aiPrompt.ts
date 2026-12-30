@@ -2,7 +2,7 @@
 // Bump PROMPT_VERSION whenever the wording or schema changes; it is stored with every analysis.
 import { ALERT_SUBCLASS } from '../../../shared/src/index.js'
 
-export const PROMPT_VERSION = 'disposition-v1'
+export const PROMPT_VERSION = 'disposition-v2'
 export const VERDICTS = ['Confirmed Fraud', 'False Positive', 'Inconclusive'] as const
 export type Verdict = (typeof VERDICTS)[number]
 
@@ -16,7 +16,7 @@ One JSON document describing the alert:
 - "transactions_90d": the customer's transactions in the 90 days before the alert and since (negative amount = money out).
 - "transaction_summary": totals and baselines computed from those transactions (AED amounts only).
 - "beneficiary_history": whether the alerted beneficiary account was paid before, and when.
-- "prior_alerts" and "customer_cases": the customer's earlier alerts (with the decisions analysts took) and fraud cases.
+- "prior_alerts" and "customer_cases": the customer's earlier alerts (with the decisions analysts took) and fraud cases. A case may list "identity_checks": a face or signature on a document in that case was compared with the customer's reference, and a person confirmed the outcome (Match, No match or Unclear). "No match" is a fraud indicator for that earlier case, not proof about this alert; "Match" does not show that this payment was genuine; "Unclear" is neutral.
 - "linked_by_device" / "linked_by_beneficiary": other customers' alerts and cases that share this device or beneficiary account.
 - "rule_performance": how often this rule's closed alerts were confirmed as fraud (its precision).
 

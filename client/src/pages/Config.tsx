@@ -8,7 +8,7 @@ const CONFIG_LABELS: Record<string, string> = {
   routingRules: 'Case routing table', afsThresholdAed: 'Advance Fee Scam threshold X', slaMinutes: 'Alert SLA', caseSlaDays: 'Case SLA',
   maxReschedules: 'Maximum re-schedules', rescheduleHours: 'Re-schedule delay', historyAlerts: 'Historical alerts shown', txnMonths: 'Transaction history window',
   eddAlertDays: 'EDD notification threshold', archiveDays: 'Archive period', reminderDays: 'Calendar reminder period', holidays: 'Holiday list',
-  autoAllocate: 'Auto-allocation', aiAgent: 'AI agent settings', reportTeamEmails: 'Team email addresses',
+  autoAllocate: 'Auto-allocation', aiAgent: 'AI agent settings', reportTeamEmails: 'Team email addresses', identityChecks: 'Identity check cut-offs',
 }
 
 /** Real address of each team a case report can be emailed to; empty keeps the demo address (never delivered). */
@@ -30,6 +30,27 @@ function ReportTeamEmails({ cfg, setCfg, isSuper, save }: { cfg: any; setCfg: (c
           ))}
         </div>
         <div className="small muted">Used when someone sends a case report to a team. Leave a team empty to keep its demo address, which is only recorded in the Email outbox. Members of Fraud Operations, FP&amp;I and HR / Governance also see the emails sent to their team's address in the Email outbox.</div>
+      </div>
+    </Card>
+  )
+}
+
+/** Cut-offs of the face and signature checks on cases, and whether their service is running. */
+function IdentityCutOffs({ cfg, setCfg, isSuper, save }: { cfg: any; setCfg: (c: any) => void; isSuper: boolean; save: () => void }) {
+  const st = useApi<any>('/config/vision-status')
+  const v = cfg.identityChecks
+  if (!v) return null
+  const set = (kind: string, key: string, n: number) => setCfg({ ...cfg, identityChecks: { ...v, [kind]: { ...v[kind], [key]: n } } })
+  return (
+    <Card title="Identity checks on cases (face and signature)" actions={isSuper && <button className="btn btn-sm btn-primary" onClick={save}>Save</button>}>
+      <div className="stack" style={{ gap: 8 }}>
+        <div className="form-grid">
+          {(['face', 'signature'] as const).flatMap((k) => [['match', 'Match from'], ['noMatch', 'No match below']].map(([key, label]) => (
+            <Field key={k + key} label={`${k === 'face' ? 'Face' : 'Signature'}: ${label}`}><input className="input" type="number" min={0} max={1} step={0.01} disabled={!isSuper} value={v[k][key]} onChange={(e) => set(k, key, Number(e.target.value))} /></Field>
+          )))}
+        </div>
+        <div className="small muted">Similarity from 0 to 1. Scores between the two numbers show as Unclear. A person always confirms the result. Past checks keep the numbers they were run with.</div>
+        <div className="small">Face and signature service: {st.isLoading ? 'checking…' : st.data?.ok ? <b style={{ color: 'var(--au-green-700)' }}>running</b> : <b style={{ color: 'var(--au-amber-700)' }}>not reachable: checks cannot run, everything else works</b>}</div>
       </div>
     </Card>
   )
@@ -138,6 +159,7 @@ export function ConfigPage() {
             })()}
           </Card>
         </div>
+        <IdentityCutOffs cfg={cfg} setCfg={setCfg} isSuper={isSuper} save={() => save('identityChecks')} />
         <ReportTeamEmails cfg={cfg} setCfg={setCfg} isSuper={isSuper} save={() => save('reportTeamEmails')} />
         <Card title="Holidays excluded from TAT (FR-CASE-0142)" actions={isSuper && <button className="btn btn-sm btn-primary" onClick={() => save('holidays')}>Save</button>}>
           <input className="input" disabled={!isSuper} value={cfg.holidays.join(', ')} onChange={(e) => setCfg({ ...cfg, holidays: e.target.value.split(',').map((s) => s.trim()).filter(Boolean) })} />

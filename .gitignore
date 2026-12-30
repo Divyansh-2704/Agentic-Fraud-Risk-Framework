@@ -28,3 +28,7 @@ test-runs/
 __pycache__/
 *.pyc
 .venv/
+.pytest_cache/
+
+# Downloaded model weights (vision-service/download_models.py)
+vision-service/models/

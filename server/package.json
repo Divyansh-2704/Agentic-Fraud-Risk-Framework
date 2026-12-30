@@ -12,7 +12,8 @@
     "test": "vitest run",
     "typecheck": "tsc -p .",
     "db:setup": "tsx src/db-setup.ts",
-    "ai:backfill": "tsx src/ai-backfill.ts"
+    "ai:backfill": "tsx src/ai-backfill.ts",
+    "identity:demo": "tsx src/identity-demo.ts"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.17.0",
